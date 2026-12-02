@@ -5,7 +5,7 @@
 ## EagleEye-V8 确定性算价引擎
 
 - 核心实现：`src/eagleeye_engine.py`（842 行），规则确定、可复现的算价逻辑，不依赖随机数与模型猜测。
-- 配套模块：`src/app.py`、`src/price_engine.py`、`src/push.py`、`src/spider.py`、`spider_v2.py`、`prompts/`。
+- 配套模块：`src/app.py`、`src/price_engine.py`、`src/push.py`、`src/spider.py`、`spider_v2.py`、`prompts/`
 - 价格与规则以配置文件为准，同一输入得到同一输出，便于回放与排查。
 
 ## /eagleeye 在线调价热更新
@@ -21,18 +21,21 @@
 
 ## Docker 部署
 
+推荐用本仓库自带的 `Dockerfile` 与 `docker-compose.yml` 从源码构建镜像后部署，构建出的镜像包含 EagleEye 改动；换一台主机按下面步骤即可部署：
+
 ```bash
+git clone https://github.com/jjdjads/xianyu-hunter-EagleEye.git
+cd xianyu-hunter-EagleEye
 cp .env.example .env
+cp config.json.example config.json
 # 按提示填好 .env 后启动
-# 方式一：使用已构建的镜像（端口 8000，容器内执行 python -m src.app）
-docker run -d --name ai-goofish-monitor-app -p 8000:8000 --env-file .env ghcr.io/usagi-org/ai-goofish-monitor:latest
-# 方式二：docker compose（见上游项目 compose 文件，env_file: .env，端口 8000）
-docker compose up -d
+docker compose up -d --build
 ```
 
 - 服务端口：8000；访问 `http://<主机>:8000/eagleeye` 打开调价页。
 - 配置示例：`.env.example`（仅键名与占位符）；`config.json.example` 为配置模板。
-- 运行时数据（`state/`、`data/`、`logs/`、`images/`、`*.jsonl`）不会进入仓库。
+- 运行时数据（`state/`、`data/`、`logs/`、`images/`、`*.jsonl`）不会进入仓库；`docker-compose.yml` 已把 `state/`、`data/`、`logs/`、`images/`、`jsonl/`、`price_history/`、`prompts/` 与 `config.json` 挂载到容器内对应位置。
+- 注意：不要直接拉上游预构建镜像跑，例如原写法 `docker run ... ghcr.io/usagi-org/ai-goofish-monitor:latest`，那是原版上游，不含 EagleEye 改动；本仓库必须用 `docker compose up -d --build` 从源码本地构建。
 
 ## 安全与脱敏
 

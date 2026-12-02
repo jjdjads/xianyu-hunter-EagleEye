@@ -1,0 +1,22 @@
+services:
+  ai-goofish-monitor-app:
+    build: .
+    container_name: ai-goofish-monitor-app
+    init: true
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      APP_DATABASE_FILE: /app/data/app.sqlite3
+    volumes:
+      - ./.env:/app/.env
+      - ./config.json:/app/config.json
+      - ./data:/app/data
+      - ./state:/app/state
+      - ./prompts:/app/prompts
+      - ./jsonl:/app/jsonl
+      - ./logs:/app/logs
+      - ./images:/app/images
+      - ./price_history:/app/price_history
+    restart: unless-stopped
