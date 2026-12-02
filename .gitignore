@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+state/
+data/
+logs/
+images/
+*.bak
+*.tmp
+*.sqlite3
+*.jsonl
+__pycache__/
+.venv/
+venv/

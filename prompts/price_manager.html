@@ -1,0 +1,3252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EagleEye-V7.5 台式机行情调价与 Prompt 生成器</title>
+  <!-- 优先加载容器本地缓存的 Tailwind，避免海外 CDN/字体网络卡顿导致白屏 -->
+  <script src="/static/tailwind.js" onerror="var s=document.createElement('script');s.src='https://cdn.tailwindcss.com';document.head.appendChild(s);"></script>
+  <script>
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['-apple-system', 'BlinkMacSystemFont', 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', 'sans-serif'],
+              mono: ['Menlo', 'Monaco', 'Consolas', 'Courier New', 'monospace'],
+            },
+          },
+        },
+      };
+    }
+  </script>
+  <style>
+    /* 桌面端 (>=768px) 启用严格 App-Shell 锁屏滚动，使用 overflow: clip 彻底禁止焦点事件顶偏外层容器 */
+    @media (min-width: 768px) {
+      html, body, .app-shell-lock {
+        height: 100%;
+        overflow: hidden;
+        overflow: clip;
+        margin: 0;
+      }
+    }
+    /* 等宽数字对齐，方便核对价格 */
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* 隐藏数字输入框默认上下箭头 */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] { -moz-appearance: textfield; }
+    /* 细腻滚动条 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 antialiased m-0">
+
+  <!-- ==================== 根容器：桌面端锁定 h-screen 与 overflow:clip，移动端自然流式 ==================== -->
+  <div class="app-shell-lock min-h-screen md:h-screen flex flex-col bg-slate-50">
+
+    <!-- ==================== 顶部固定导航栏 (flex-shrink-0) ==================== -->
+    <header class="flex-shrink-0 bg-white border-b border-slate-200 shadow-sm z-30">
+      <div class="w-full px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <!-- 左侧标题与状态 -->
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-base sm:text-lg font-bold text-slate-900 truncate">EagleEye-V7.5 行情调价与 Prompt 生成器</h1>
+              <span id="header-version-badge" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                EagleEye-V7.5-DESKTOP
+              </span>
+            </div>
+            <div class="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
+              <span class="inline-flex items-center gap-1.5">
+                <span id="save-status-dot" class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                <span id="save-status-text">已自动保存至本地</span>
+              </span>
+              <span class="hidden sm:inline text-slate-300">|</span>
+              <span id="mode-subtitle-text" class="hidden sm:inline">适配 ai-goofish-monitor 零侵入配置</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧全局快捷操作按钮 -->
+        <div class="flex items-center flex-wrap gap-2">
+          <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>导入 JSON</span>
+            <input type="file" id="import-json-input" accept=".json,application/json" class="hidden" />
+          </label>
+
+          <button id="btn-export-json" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition">
+            <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>导出 JSON</span>
+          </button>
+
+          <button id="btn-open-batch-modal" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-amber-800 bg-amber-50 border border-amber-300 rounded-lg hover:bg-amber-100 transition">
+            <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+            <span>批量调价</span>
+          </button>
+
+          <button id="btn-reset-default" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-lg hover:bg-rose-100 transition">
+            <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>重置默认</span>
+          </button>
+
+          <button id="btn-save-server" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 shadow-sm transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+            <span id="btn-save-server-label">保存到服务器</span>
+            <span id="server-dirty-dot" class="hidden w-2 h-2 rounded-full bg-amber-300"></span>
+          </button>
+
+          <button id="btn-goto-export" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 shadow-sm transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <span>一键导出 Prompt</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== 主工作区：左侧固定侧边栏 + 右侧独立滚动区 ==================== -->
+    <div class="flex-1 flex flex-col md:flex-row min-h-0 md:overflow-hidden">
+
+      <!-- 左侧固定侧边栏 -->
+      <aside class="w-full md:w-64 flex-shrink-0 bg-white border-b md:border-b-0 md:border-r border-slate-200 flex flex-col md:h-full md:overflow-hidden">
+        <!-- 顶部导航菜单区：独立可滚动 -->
+        <nav id="main-nav" class="flex md:flex-col gap-1.5 overflow-x-auto md:overflow-x-visible md:overflow-y-auto flex-1 p-3"></nav>
+
+        <!-- 底部状态汇总卡片：固定锚定在侧边栏最底部 -->
+        <div class="hidden md:block flex-shrink-0 p-3.5 m-3 mt-0 bg-slate-50 border border-slate-200 rounded-xl">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">当前价格库概览</span>
+            <span id="sidebar-undo-slot"></span>
+          </div>
+          <div id="sidebar-stats" class="space-y-1.5 text-xs text-slate-600 tabular-nums"></div>
+        </div>
+      </aside>
+
+      <!-- 右侧主内容区：完全独立滚动 -->
+      <main id="right-scroll-pane" class="flex-1 md:h-full md:overflow-y-auto p-4 sm:p-6 min-w-0">
+        <div id="tab-content" class="max-w-5xl mx-auto space-y-5 pb-8"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== 通用自定义模态框 ==================== -->
+  <div id="modal-backdrop" class="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 hidden items-center justify-center p-4">
+    <div id="modal-box" class="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full overflow-hidden transform transition-all">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <h3 id="modal-title" class="text-base font-bold text-slate-900">提示</h3>
+        <button id="modal-close-x" type="button" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div id="modal-body" class="p-5 text-sm text-slate-600 max-h-[72vh] overflow-y-auto"></div>
+      <div id="modal-footer" class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Toast 轻提示容器 ==================== -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ==================== 核心业务逻辑 ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'eagleeye_v75_prices_v3';
+      const LEGACY_STORAGE_KEYS = ['eagleeye_v75_desktop_prices_v1', 'eagleeye_v75_prices_v2'];
+
+      // ==================== 1. 默认 V7.5 行情价格库 ====================
+      const DEFAULT_DATA = {
+        params: {
+          version: 'EagleEye-V7.5-DESKTOP',
+          t2Pct: 90,
+          t1Pct: 94,
+          dMax: 400,
+          dSmall: 200,
+          dUrgent: 300,
+          dUrgentNeg: 400,
+          dFallbackStrong: 100,
+          dFallbackWeak: 50,
+          g16Cities: ['成都', '重庆'],
+        },
+        cpus: [
+          { id: 'c1', series: 'Intel LGA1700', model: 'i5-12400KF', price: 600, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'H610 / B660(D4版) / B760(D4或D5)' },
+          { id: 'c2', series: 'Intel LGA1700', model: 'i5-13400KF', price: 650, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'H610 / B660(D4版) / B760(D4或D5)' },
+          { id: 'c3', series: 'Intel LGA1700', model: 'i5-14400F', price: 750, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'H610 / B660(D4版) / B760(D4或D5)' },
+          { id: 'c4', series: 'Intel LGA1700', model: 'i5-13490F', price: 700, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'H610 / B660(D4版) / B760(D4或D5)' },
+          { id: 'c5', series: 'Intel LGA1700', model: 'i5-14490F', price: 750, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'H610 / B660(D4版) / B760(D4或D5)' },
+          { id: 'c6', series: 'Intel LGA1700', model: 'i5-12600KF', price: 750, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B660(B-D4) / B760(D4 或 D5)' },
+          { id: 'c7', series: 'Intel LGA1700', model: 'i5-13600K', price: 950, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B660 / B760（D5 版更佳）' },
+          { id: 'c8', series: 'Intel LGA1700', model: 'i5-13600KF', price: 850, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B660 / B760（D5 版更佳）' },
+          { id: 'c9', series: 'Intel LGA1700', model: 'i5-14600K', price: 1150, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B760(Z690) D5 版优先' },
+          { id: 'c10', series: 'Intel LGA1700', model: 'i5-14600KF', price: 1150, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B760(Z690) D5 版优先' },
+          { id: 'c11', series: 'Intel LGA1700', model: 'i7-14700KF', price: 1600, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'B760(Z690) D5 版 + 供电 ≥10 相' },
+          { id: 'c12', series: 'Intel LGA1700', model: 'i9-12900K', price: 1700, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'Z690 / Z790 D5，供电 ≥12 相' },
+          { id: 'c13', series: 'Intel LGA1700', model: 'i9-12900KF', price: 1700, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'Z690 / Z790 D5，供电 ≥12 相' },
+          { id: 'c14', series: 'Intel LGA1700', model: 'i9-13900KF', price: 2000, platform: 'LGA1700', memReq: 'DDR4 或 DDR5', boardRec: 'Z690 / Z790 D5，供电 ≥14 相' },
+          { id: 'c15', series: 'AMD AM5', model: '7800X3D', price: 1450, platform: 'AM5', memReq: '必须 DDR5', boardRec: 'B650 / B650E / X670 / X870' },
+          { id: 'c16', series: 'AMD AM5', model: '9600X', price: 780, platform: 'AM5', memReq: '必须 DDR5', boardRec: 'B650 / X670 / X870' },
+          { id: 'c17', series: 'AMD AM5', model: '9700X', price: 1100, platform: 'AM5', memReq: '必须 DDR5', boardRec: 'B650 / X670 / X870' },
+          { id: 'c18', series: 'AMD AM5', model: '9800X3D', price: 2180, platform: 'AM5', memReq: '必须 DDR5', boardRec: 'B650E / X670E / X870E（PCIe 5.0 给显卡）' },
+          { id: 'c19', series: 'AMD AM5', model: '9950X3D', price: 3500, platform: 'AM5', memReq: '必须 DDR5', boardRec: 'X670E / X870E，供电 ≥14 相' },
+          { id: 'c20', series: 'AMD AM4', model: '5600', price: 600, platform: 'AM4', memReq: '必须 DDR4', boardRec: 'A520 / B450 / B550' },
+          { id: 'c21', series: 'AMD AM4', model: '5600X', price: 650, platform: 'AM4', memReq: '必须 DDR4', boardRec: 'B450 / B550' },
+          { id: 'c22', series: 'AMD AM4', model: '5600XT', price: 680, platform: 'AM4', memReq: '必须 DDR4', boardRec: 'B450 / B550' },
+          { id: 'c23', series: 'AMD AM4', model: '5700X', price: 800, platform: 'AM4', memReq: '必须 DDR4', boardRec: 'B450 / B550' },
+          { id: 'c24', series: 'AMD AM4', model: '5700X3D', price: 1200, platform: 'AM4', memReq: '必须 DDR4（已停产）', boardRec: 'B550（A520 供电存疑，标 REVIEW）' },
+          { id: 'c25', series: 'AMD AM4', model: '5800X3D', price: 1300, platform: 'AM4', memReq: '必须 DDR4', boardRec: 'B550（同上）' },
+        ],
+        gpus: [
+          { id: 'g1', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4060', price: 2200, psu: '450W', risk: '无（新架构）' },
+          { id: 'g2', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4060 Ti', price: 2450, psu: '500W', risk: '无' },
+          { id: 'g3', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4060 Ti 16G', price: 3500, psu: '500W', risk: '无' },
+          { id: 'g4', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 5060', price: 2600, psu: '550W', risk: '无（上市不足半年）' },
+          { id: 'g5', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 5060 Ti 8G', price: 3200, psu: '600W', risk: '无' },
+          { id: 'g6', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 5060 Ti 16G', price: 4200, psu: '650W', risk: '无' },
+          { id: 'g7', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4070 12G', price: 3800, psu: '550W', risk: '无' },
+          { id: 'g8', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4070 SUPER 12G', price: 4500, psu: '600W', risk: '无' },
+          { id: 'g9', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 4070 Ti 12G', price: 4700, psu: '600W', risk: '无' },
+          { id: 'g10', series: 'NVIDIA RTX 40 系 / 50 系', model: 'RTX 5070 12G', price: 4800, psu: '600W', risk: '无（2025 年末新品，性能接近 4070 Super）' },
+          { id: 'g11', series: 'AMD RX 9000 系', model: 'RX 9060 XT 8G', price: 2600, psu: '550W', risk: '无（2025 年中上市）' },
+          { id: 'g12', series: 'AMD RX 9000 系', model: 'RX 9060 XT 16G', price: 3800, psu: '550W', risk: '无' },
+          { id: 'g13', series: 'AMD RX 9000 系', model: 'RX 9070 GRE 12G', price: 3900, psu: '550W', risk: '无' },
+          { id: 'g14', series: 'AMD RX 9000 系', model: 'RX 9070 XT 16G', price: 5400, psu: '600W', risk: '无' },
+          { id: 'g15', series: 'AMD RX 7000 系', model: 'RX 7700 XT 12G', price: 2800, psu: '550W', risk: '低（新架构）' },
+          { id: 'g16', series: 'AMD RX 7000 系', model: 'RX 7800 XT 16G', price: 3300, psu: '600W', risk: '低' },
+          { id: 'g17', series: 'AMD RX 7000 系', model: 'RX 7900 GRE 16G', price: 3800, psu: '650W', risk: '低' },
+          { id: 'g18', series: 'AMD RX 7000 系', model: 'RX 7900 XT 20G', price: 5200, psu: '700W', risk: '低' },
+          { id: 'g19', series: 'AMD RX 7000 系', model: 'RX 7900 XTX 24G', price: 7000, psu: '850W', risk: '低' },
+          { id: 'g20', series: 'AMD RX 7000 系', model: 'RX 6750 GRE 10G', price: 1650, psu: '500W', risk: '低（2023 年，矿卡风险低）' },
+          { id: 'g21', series: 'AMD RX 7000 系', model: 'RX 6750 XT 12G', price: 1850, psu: '550W', risk: '低（2023 年，矿卡风险低）' },
+        ],
+        storage: [
+          { key: '512G', label: '512G SSD (系统显示 466G-476G)', price: 320 },
+          { key: '1T', label: '1T SSD (系统显示 931G-953G)', price: 630 },
+          { key: '2T', label: '2T SSD (系统显示 1862G-1907G)', price: 1100 },
+        ],
+        memory: [
+          { key: 'DDR4 2x8G', label: 'DDR4 2x8G (双通道 16G)', price: 480 },
+          { key: 'DDR4 2x16G', label: 'DDR4 2x16G (双通道 32G)', price: 950 },
+          { key: 'DDR5 2x8G', label: 'DDR5 2x8G (双通道 16G)', price: 1200 },
+          { key: 'DDR5 2x16G', label: 'DDR5 2x16G (双通道 32G)', price: 2200 },
+        ],
+        bundleA5: {
+          low: 200,
+          base: 400,
+          high: 800,
+          lowNote: '入门板(130~180) + 杂牌/无标电源 + 普通机箱风冷',
+          baseNote: '主流B板(200~300) + 常规品牌电源 + 机箱散热',
+          highNote: '旗舰Z/X板(400+) + 一线金牌电源 + 品牌水冷/海景房',
+          capLowMax: 200,
+          capBaseMax: 400,
+          highPenaltyEnabled: true,
+          goldPsuBrands: ['海韵', '振华', '长城金牌', '航嘉MVP', '鑫谷昆仑', '安钛克', '微星金牌', '华硕雷神'],
+          junkPsuBrands: ['谷鑫', '杂牌电源', '无牌/虚标电源', '白牌电源'],
+          highElements: ['Z790', 'X670E', 'X870E', '360水冷', '利民水冷', '瓦尔基里', '恩杰水冷', '华硕龙神/飞龙'],
+        },
+        motherboards: {
+          intel: [
+            { tier: '低档(H610)', price: 150, models: ['华硕 PRIME H610M-K', '技嘉 H610M H', '微星 PRO H610M-E'] },
+            { tier: '低档(H610)', price: 180, models: ['铭瑄 MS-终结者 H610M', '七彩虹 战斧 H610M-F PLUS', '华擎 H610M-HVS'] },
+            { tier: '低档(H610)', price: 160, models: ['映泰 H610MH Ver.1.x', '昂达 H610T 青春版'] },
+            { tier: '中档(B660/B760 D4)', price: 250, models: ['华硕 TUF B760M-PLUS D4', '技嘉 B760M AORUS ELITE D4'] },
+            { tier: '中档(B660/B760 D4)', price: 230, models: ['微星 MAG B760M MORTAR WIFI(D4)', '铭瑄 B760M 终结者'] },
+            { tier: '中档(B660/B760 D4)', price: 220, models: ['七彩虹 B760M ULTRA D4', '华擎 B660M HDV/M.2'] },
+            { tier: '中档(B660/B760 D4)', price: 200, models: ['映泰 B760MG', '昂达 B760T'] },
+            { tier: '中档(B760 D5)', price: 300, models: ['华硕 TUF B760M-PLUS WIFI D5'] },
+            { tier: '中档(B760 D5)', price: 280, models: ['技嘉 B760M AORUS ELITE AX(D5)', '微星 MAG B760 TOMAHAWK WIFI(D5)'] },
+            { tier: '中档(B760 D5)', price: 270, models: ['铭瑄 B760M 挑战者 D5', '七彩虹 B760M ULTRA D5'] },
+            { tier: '中档(B760 D5)', price: 250, models: ['华擎 B760 Steel Legend D5', '映泰 B760MG Pro WiFi D5'] },
+            { tier: '高档(Z690/Z790)', price: 400, models: ['华硕 ROG STRIX Z790-A', '华硕 TUF Z790-PLUS'] },
+            { tier: '高档(Z690/Z790)', price: 380, models: ['技嘉 Z790 AORUS ELITE AX', '微星 MPG Z790 CARBON WIFI'] },
+            { tier: '高档(Z690/Z790)', price: 360, models: ['铭瑄 Z790 终结者', '华擎 Z790 Taichi'] },
+            { tier: '旗舰级', price: 600, models: ['华硕 ROG STRIX Z790-E', '华硕 ROG Z790 HERO'] },
+            { tier: '旗舰级', price: 550, models: ['技嘉 Z790 AORUS XTREME', '微星 MEG Z790 ACE'] },
+            { tier: '旗舰级', price: 500, models: ['华擎 Z790 Providence'] },
+          ],
+          am5: [
+            { tier: '中档(B650/B650E)', price: 300, models: ['华硕 TUF GAMING B650M-PLUS WIFI'] },
+            { tier: '中档(B650/B650E)', price: 280, models: ['技嘉 B650M AORUS ELITE AX', '微星 MAG B650M MORTAR WIFI'] },
+            { tier: '中档(B650/B650E)', price: 270, models: ['铭瑄 B650M 终结者', '七彩虹 B650M ULTRA D5'] },
+            { tier: '中档(B650/B650E)', price: 250, models: ['华擎 B650M Steel Legend', '影驰 B650M STAR'] },
+            { tier: '中档(B650/B650E)', price: 240, models: ['映泰 B650MG Pro WiFi', '昂达 B650T'] },
+            { tier: '高档(X670/X670E)', price: 420, models: ['华硕 ROG STRIX X670E-E'] },
+            { tier: '高档(X670/X670E)', price: 390, models: ['技嘉 X670 AORUS ELITE AX', '微星 MPG X670E CARBON WIFI'] },
+            { tier: '高档(X670/X670E)', price: 370, models: ['铭瑄 X670 终结者', '七彩虹 X670M ULTRA D5'] },
+            { tier: '高档(X670/X670E)', price: 350, models: ['华擎 X670E Taichi', '影驰 X670E'] },
+            { tier: '旗舰级(X870E)', price: 550, models: ['华硕 ROG STRIX X870E-E', '华硕 ROG STRIX B850-A GAMING'] },
+            { tier: '旗舰级(X870E)', price: 500, models: ['技嘉 X870E AORUS MASTER', '微星 MAG X870E TOMAHAWK WIFI'] },
+            { tier: '旗舰级(X870E)', price: 480, models: ['铭瑄 X870 终结者', '华擎 X870E Taichi'] },
+            { tier: '特殊(B850M新品)', price: 380, models: ['华硕 TUF B850M-PLUS WIFI'] },
+            { tier: '特殊(B850M新品)', price: 350, models: ['微星 B850M MORTAR', '技嘉 B850M AORUS ELITE'] },
+          ],
+          am4: [
+            { tier: '低档(A520)', price: 130, models: ['华硕 PRIME A520M-K', '技嘉 A520M H'] },
+            { tier: '低档(A520)', price: 120, models: ['微星 PRO A520M-A', '铭瑄 MS-终结者 A520M'] },
+            { tier: '中档(B450/B550)', price: 200, models: ['华硕 PRIME B550M-A', '技嘉 B550M AORUS ELITE'] },
+            { tier: '中档(B450/B550)', price: 180, models: ['微星 MAG B550M MORTAR', '铭瑄 B550M 终结者'] },
+            { tier: '中档(B450/B550)', price: 170, models: ['七彩虹 B550M ULTRA D4', '华擎 B550M Steel Legend'] },
+            { tier: '中档(B450/B550)', price: 160, models: ['映泰 B550MG', '昂达 B550T'] },
+            { tier: '高档(X570)', price: 350, models: ['华硕 ROG STRIX X570-E', '技嘉 X570 AORUS ELITE'] },
+            { tier: '高档(X570)', price: 330, models: ['微星 MEG X570 ACE', '铭瑄 X570 终结者'] },
+            { tier: '高档(X570)', price: 310, models: ['华擎 X570 Taichi'] },
+          ],
+        },
+        accessories: {
+          cap: 600,
+          triggerKeywords: ['整套出', '含显示器', '带键鼠', '配件一起送'],
+          excludeKeywords: ['单主机', '不含显示器'],
+          highEndExcludes: ['OLED显示器', '客制化键盘', '高端旗舰外设'],
+          categories: [
+            {
+              id: 'monitor',
+              name: '显示器',
+              enabled: true,
+              items: [
+                { id: 'm1', name: '普通办公屏', spec: '22-24寸 / 1080P / 60Hz', price: 50, tags: [] },
+                { id: 'm2', name: '入门电竞屏', spec: '24-27寸 / 144Hz / 杂牌', price: 140, tags: [] },
+                { id: 'm3', name: '品牌电竞屏', spec: '24-27寸 / 144Hz+', price: 150, tags: ['华硕', '戴尔', '联想'] },
+              ],
+            },
+            {
+              id: 'keyboard',
+              name: '键盘',
+              enabled: true,
+              items: [
+                { id: 'k1', name: '普通薄膜 / 杂牌机械', spec: '常规办公或入门杂牌机械', price: 50, tags: [] },
+                { id: 'k2', name: '品牌入门机械', spec: '主流品牌基础款', price: 60, tags: ['罗技', '雷蛇'] },
+              ],
+            },
+            {
+              id: 'mouse',
+              name: '鼠标',
+              enabled: true,
+              items: [
+                { id: 'ms1', name: '普通办公鼠标', spec: '常规有线/无线办公鼠', price: 20, tags: [] },
+                { id: 'ms2', name: '品牌游戏鼠标', spec: '主流入门级游戏鼠标', price: 40, tags: ['罗技G102', '雷蛇毒蝰入门'] },
+              ],
+            },
+            {
+              id: 'audio',
+              name: '耳机 / 音响',
+              enabled: false,
+              items: [
+                { id: 'a1', name: '普通耳机 / 桌面小音响', spec: '基础音频外设', price: 30, tags: ['漫步者入门', '杂牌头戴'] },
+                { id: 'a2', name: '品牌游戏耳机', spec: '主流品牌基础款', price: 60, tags: ['极度未知飓风', '罗技G系列', '雷蛇北海巨妖'] },
+              ],
+            },
+          ],
+        },
+        c5Combos: [
+          { id: 'cb1', cpu: 'i5-13600KF', gpu: 'RTX 4060', storage: '1T', memory: 'DDR4 2x16G' },
+          { id: 'cb2', cpu: 'i5-13600KF', gpu: 'RTX 4060 Ti 16G', storage: '1T', memory: 'DDR4 2x16G' },
+          { id: 'cb3', cpu: 'i5-13600KF', gpu: 'RTX 5060 Ti 16G', storage: '1T', memory: 'DDR5 2x16G' },
+          { id: 'cb4', cpu: '7800X3D', gpu: 'RTX 5060 Ti 8G', storage: '1T', memory: 'DDR5 2x16G' },
+          { id: 'cb5', cpu: 'i5-12600KF', gpu: 'RTX 4060', storage: '512G', memory: 'DDR4 2x8G' },
+          { id: 'cb6', cpu: '9600X', gpu: 'RTX 4060', storage: '1T', memory: 'DDR5 2x16G' },
+          { id: 'cb7', cpu: '9700X', gpu: 'RTX 5060 Ti 8G', storage: '1T', memory: 'DDR5 2x16G' },
+          { id: 'cb8', cpu: '9800X3D', gpu: 'RTX 5060 Ti 16G', storage: '1T', memory: 'DDR5 2x16G' },
+        ],
+      };
+
+      // ==================== 2. 工具函数与数据迁移 ====================
+      function deepClone(obj) {
+        return JSON.parse(JSON.stringify(obj));
+      }
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function uid(prefix) {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      function getTodayDateStr() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function calcLine(S, pct) {
+        return Math.floor((Number(pct) * Number(S) + 50) / 100);
+      }
+
+      function padRight(str, width) {
+        let len = 0;
+        for (const ch of String(str)) {
+          len += ch.charCodeAt(0) > 255 ? 2 : 1;
+        }
+        return String(str) + ' '.repeat(Math.max(2, width - len));
+      }
+
+      function migrateState(raw) {
+        const base = deepClone(DEFAULT_DATA);
+        if (!raw || typeof raw !== 'object') return base;
+
+        if (raw.params && typeof raw.params === 'object') {
+          base.params = { ...base.params, ...raw.params };
+          if (!Array.isArray(base.params.g16Cities)) {
+            base.params.g16Cities = deepClone(DEFAULT_DATA.params.g16Cities);
+          }
+        }
+        if (Array.isArray(raw.cpus) && raw.cpus.length) {
+          base.cpus = raw.cpus.map((c, idx) => ({
+            id: c.id || `c_${idx}`,
+            series: c.series || 'Intel LGA1700',
+            model: c.model || '',
+            price: Number(c.price) || 0,
+            platform: c.platform || 'LGA1700',
+            memReq: c.memReq || 'DDR4 或 DDR5',
+            boardRec: c.boardRec || '',
+          }));
+        }
+        if (Array.isArray(raw.gpus) && raw.gpus.length) {
+          base.gpus = raw.gpus.map((g, idx) => ({
+            id: g.id || `g_${idx}`,
+            series: g.series || 'NVIDIA RTX 40 系 / 50 系',
+            model: g.model || '',
+            price: Number(g.price) || 0,
+            psu: g.psu || '550W',
+            risk: g.risk || '无',
+          }));
+        }
+        if (Array.isArray(raw.storage) && raw.storage.length) {
+          base.storage = raw.storage.map((s) => ({
+            key: s.key || '',
+            label: s.label || s.key || '',
+            price: Number(s.price) || 0,
+          }));
+        }
+        if (Array.isArray(raw.memory) && raw.memory.length) {
+          base.memory = raw.memory.map((m) => ({
+            key: m.key || '',
+            label: m.label || m.key || '',
+            price: Number(m.price) || 0,
+          }));
+        }
+        if (raw.bundleA5 && typeof raw.bundleA5 === 'object') {
+          base.bundleA5 = { ...base.bundleA5, ...raw.bundleA5 };
+          if (!Array.isArray(base.bundleA5.goldPsuBrands)) base.bundleA5.goldPsuBrands = deepClone(DEFAULT_DATA.bundleA5.goldPsuBrands);
+          if (!Array.isArray(base.bundleA5.junkPsuBrands)) base.bundleA5.junkPsuBrands = deepClone(DEFAULT_DATA.bundleA5.junkPsuBrands);
+          if (!Array.isArray(base.bundleA5.highElements)) base.bundleA5.highElements = deepClone(DEFAULT_DATA.bundleA5.highElements);
+        }
+        if (raw.motherboards && typeof raw.motherboards === 'object') {
+          ['intel', 'am5', 'am4'].forEach((plat) => {
+            if (Array.isArray(raw.motherboards[plat])) {
+              base.motherboards[plat] = raw.motherboards[plat].map((row) => ({
+                tier: row.tier || '未命名档次',
+                price: Number(row.price) || 0,
+                models: Array.isArray(row.models)
+                  ? row.models
+                  : String(row.models || '')
+                      .split('|')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+              }));
+            }
+          });
+        }
+        if (raw.accessories && typeof raw.accessories === 'object') {
+          base.accessories = {
+            ...base.accessories,
+            ...raw.accessories,
+            cap: Number(raw.accessories.cap ?? base.accessories.cap) || 600,
+            triggerKeywords: Array.isArray(raw.accessories.triggerKeywords)
+              ? raw.accessories.triggerKeywords
+              : base.accessories.triggerKeywords,
+            excludeKeywords: Array.isArray(raw.accessories.excludeKeywords)
+              ? raw.accessories.excludeKeywords
+              : base.accessories.excludeKeywords,
+            highEndExcludes: Array.isArray(raw.accessories.highEndExcludes)
+              ? raw.accessories.highEndExcludes
+              : base.accessories.highEndExcludes,
+            categories: Array.isArray(raw.accessories.categories)
+              ? raw.accessories.categories.map((cat, cIdx) => ({
+                  id: cat.id || `cat_${cIdx}`,
+                  name: cat.name || '未命名品类',
+                  enabled: cat.enabled !== false,
+                  items: Array.isArray(cat.items)
+                    ? cat.items.map((it, iIdx) => ({
+                        id: it.id || `acc_${cIdx}_${iIdx}`,
+                        name: it.name || '未命名档位',
+                        spec: it.spec || '',
+                        price: Number(it.price) || 0,
+                        tags: Array.isArray(it.tags) ? it.tags : [],
+                      }))
+                    : [],
+                }))
+              : base.accessories.categories,
+          };
+        }
+        if (Array.isArray(raw.c5Combos)) {
+          base.c5Combos = raw.c5Combos;
+        }
+        return base;
+      }
+
+      function loadState() {
+        try {
+          let rawStr = localStorage.getItem(STORAGE_KEY);
+          if (!rawStr) {
+            for (const legacyKey of LEGACY_STORAGE_KEYS) {
+              rawStr = localStorage.getItem(legacyKey);
+              if (rawStr) break;
+            }
+          }
+          if (rawStr) {
+            return migrateState(JSON.parse(rawStr));
+          }
+        } catch (e) {
+          console.warn('读取本地缓存失败，已回退默认配置：', e);
+        }
+        return deepClone(DEFAULT_DATA);
+      }
+
+      // ==================== 云端直连状态 ====================
+      const CLOUD_API_URL = '/api/eagleeye/prices';
+      let isCloudMode = false;
+      let hasUnsavedServerChanges = false;
+      let isSavingToServer = false;
+
+      function updateCloudStatusUI(customText) {
+        const dot = document.getElementById('save-status-dot');
+        const textEl = document.getElementById('save-status-text');
+        const subtitleEl = document.getElementById('mode-subtitle-text');
+        const saveBtn = document.getElementById('btn-save-server');
+        const dirtyDot = document.getElementById('server-dirty-dot');
+        if (!dot || !textEl) return;
+
+        if (isCloudMode) {
+          if (saveBtn) saveBtn.classList.remove('hidden');
+          if (subtitleEl) subtitleEl.textContent = '云端直连 · prompts/prices.json 热更新';
+          if (hasUnsavedServerChanges) {
+            dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+            textEl.textContent = customText || '已暂存本地 · 有修改待保存到服务器 (Ctrl+S)';
+            if (dirtyDot) dirtyDot.classList.remove('hidden');
+            if (saveBtn) saveBtn.classList.add('ring-2', 'ring-amber-300', 'ring-offset-1');
+          } else {
+            dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+            if (customText) textEl.textContent = customText;
+            if (dirtyDot) dirtyDot.classList.add('hidden');
+            if (saveBtn) saveBtn.classList.remove('ring-2', 'ring-amber-300', 'ring-offset-1');
+          }
+        }
+      }
+
+      function saveState(fromServerSync = false) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          const ss = String(now.getSeconds()).padStart(2, '0');
+          if (isCloudMode) {
+            if (!fromServerSync) {
+              hasUnsavedServerChanges = true;
+              updateCloudStatusUI(`本地已暂存 (${hh}:${mm}:${ss}) · 点「保存到服务器」即刻生效`);
+            } else {
+              hasUnsavedServerChanges = false;
+              updateCloudStatusUI(`已同步服务器价格库 (${hh}:${mm}:${ss})`);
+            }
+          } else {
+            const el = document.getElementById('save-status-text');
+            if (el) el.textContent = `已自动保存 (${hh}:${mm}:${ss})`;
+          }
+        } catch (e) {
+          console.warn('保存失败：', e);
+        }
+        const badge = document.getElementById('header-version-badge');
+        if (badge) badge.textContent = state.params.version || 'EagleEye-V7.5-DESKTOP';
+        renderSidebarStats();
+      }
+
+      async function loadFromServer() {
+        if (!window.location.protocol.startsWith('http')) return;
+        try {
+          const res = await fetch(CLOUD_API_URL, {
+            method: 'GET',
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          if (!res.ok) return;
+          const payload = await res.json();
+          isCloudMode = true;
+          if (payload && payload.exists && payload.data && Array.isArray(payload.data.cpus)) {
+            state = migrateState(payload.data);
+            simState.cpu = state.cpus[7]?.model || state.cpus[0]?.model || '';
+            simState.gpu = state.gpus[0]?.model || '';
+            simState.storage = state.storage[1]?.key || state.storage[0]?.key || '';
+            simState.memory = state.memory[1]?.key || state.memory[0]?.key || '';
+            saveState(true);
+            renderNav();
+            renderContent();
+            showToast('已自动同步服务器最新价格库 (prompts/prices.json)', 'success');
+          } else {
+            hasUnsavedServerChanges = true;
+            updateCloudStatusUI('服务器尚无 prices.json · 点「保存到服务器」初始化');
+          }
+        } catch (err) {
+          console.info('未检测到云端价格库接口，继续以本地模式运行:', err);
+        }
+      }
+
+      async function saveToServer() {
+        if (!isCloudMode || isSavingToServer) return;
+        const btn = document.getElementById('btn-save-server');
+        const label = document.getElementById('btn-save-server-label');
+        isSavingToServer = true;
+        if (btn) btn.disabled = true;
+        if (label) label.textContent = '保存中...';
+
+        try {
+          const res = await fetch(CLOUD_API_URL, {
+            method: 'PUT',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(state),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(body.detail || `HTTP ${res.status}`);
+          }
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, '0');
+          const mm = String(now.getMinutes()).padStart(2, '0');
+          const ss = String(now.getSeconds()).padStart(2, '0');
+          hasUnsavedServerChanges = false;
+          updateCloudStatusUI(`已保存到服务器 (${hh}:${mm}:${ss}) · 引擎自动热生效`);
+          showToast('已保存到 prompts/prices.json，下一条商品即刻按新价算！', 'success');
+        } catch (err) {
+          showToast(`保存到服务器失败：${err.message}`, 'error');
+        } finally {
+          isSavingToServer = false;
+          if (btn) btn.disabled = false;
+          if (label) label.textContent = '保存到服务器';
+        }
+      }
+
+      // ==================== 3. 状态变量 ====================
+      let state = loadState();
+      let activeTab = 'cpu';
+      let exportFileTab = 'criteria';
+      let cpuSearch = '';
+      let gpuSearch = '';
+      let lastBatchSnapshot = null;
+
+      // 试算器默认状态
+      let simState = {
+        cpu: state.cpus[7]?.model || state.cpus[0]?.model || '',
+        gpu: state.gpus[0]?.model || '',
+        storage: state.storage[1]?.key || state.storage[0]?.key || '',
+        memory: state.memory[1]?.key || state.memory[0]?.key || '',
+        a5Tier: 'base',
+        accessories: {},
+        listedPrice: 4650,
+        shipping: 0,
+        negType: 'none',
+      };
+
+      // ==================== 4. Toast & Modal 工具 ====================
+      function showToast(msg, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const colorMap = {
+          success: 'bg-emerald-600 text-white',
+          error: 'bg-rose-600 text-white',
+          warning: 'bg-amber-500 text-white',
+          info: 'bg-slate-800 text-white',
+        };
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300 translate-y-2 opacity-0 ${colorMap[type] || colorMap.info}`;
+        toast.textContent = msg;
+        container.appendChild(toast);
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+        setTimeout(() => {
+          toast.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => toast.remove(), 300);
+        }, 2800);
+      }
+
+      function closeModal() {
+        const backdrop = document.getElementById('modal-backdrop');
+        if (backdrop) {
+          backdrop.classList.add('hidden');
+          backdrop.classList.remove('flex');
+        }
+      }
+
+      function openModal({ title, bodyHtml, confirmText = '确定', cancelText = '取消', confirmClass = 'bg-indigo-600 hover:bg-indigo-700 text-white', onConfirm, onOpen }) {
+        const backdrop = document.getElementById('modal-backdrop');
+        const titleEl = document.getElementById('modal-title');
+        const bodyEl = document.getElementById('modal-body');
+        const footerEl = document.getElementById('modal-footer');
+
+        titleEl.textContent = title;
+        bodyEl.innerHTML = bodyHtml;
+        footerEl.innerHTML = `
+          <button id="modal-btn-cancel" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition">${escapeHtml(cancelText)}</button>
+          <button id="modal-btn-confirm" type="button" class="px-4 py-2 text-sm font-semibold rounded-xl shadow-sm transition ${confirmClass}">${escapeHtml(confirmText)}</button>
+        `;
+
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+
+        document.getElementById('modal-btn-cancel').onclick = closeModal;
+        document.getElementById('modal-close-x').onclick = closeModal;
+        document.getElementById('modal-btn-confirm').onclick = () => {
+          if (onConfirm) {
+            const res = onConfirm();
+            if (res === false) return;
+          }
+          closeModal();
+        };
+        if (onOpen) onOpen(bodyEl);
+      }
+
+      document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'modal-backdrop') closeModal();
+      });
+
+      // ==================== 5. 左侧导航与状态统计 ====================
+      const NAV_ITEMS = [
+        { id: 'cpu', label: 'CPU 白名单 (A1)', icon: 'M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z' },
+        { id: 'gpu', label: '显卡白名单 (A2)', icon: 'M4 7a2 2 0 012-2h12a2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2V7zm4 4a2 2 0 104 0 2 2 0 00-4 0zm6 0h2' },
+        { id: 'memStorage', label: '存储与内存 (A3/A4)', icon: 'M4 6h16M4 10h16M4 14h16M4 18h16' },
+        { id: 'boardAcc', label: '打包与主板 (A5/A7)', icon: 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10' },
+        { id: 'accessories', label: '外设附件库 (A8)', icon: 'M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z' },
+        { id: 'formula', label: '公式与系数 (C2/C4/G16)', icon: 'M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4' },
+        { id: 'c5sim', label: 'C5 对照表 & 估价试算器', icon: 'M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z' },
+        { id: 'export', label: 'Prompt 预览与导出', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
+      ];
+
+      function renderNav() {
+        const nav = document.getElementById('main-nav');
+        nav.innerHTML = NAV_ITEMS.map((item) => {
+          const isActive = activeTab === item.id;
+          return `
+            <button type="button" data-tab="${item.id}" class="nav-btn shrink-0 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition ${
+              isActive
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }">
+              <svg class="w-4 h-4 shrink-0 ${isActive ? 'text-indigo-100' : 'text-slate-400'}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="${item.icon}" />
+              </svg>
+              <span class="whitespace-nowrap">${item.label}</span>
+            </button>
+          `;
+        }).join('');
+
+        nav.querySelectorAll('.nav-btn').forEach((btn) => {
+          btn.onclick = () => {
+            activeTab = btn.dataset.tab;
+            renderNav();
+            renderContent();
+            const pane = document.getElementById('right-scroll-pane');
+            if (pane) pane.scrollTop = 0;
+          };
+        });
+      }
+
+      function renderSidebarStats() {
+        const statsEl = document.getElementById('sidebar-stats');
+        const undoSlot = document.getElementById('sidebar-undo-slot');
+        if (!statsEl) return;
+
+        const mbCount = (state.motherboards.intel?.length || 0) + (state.motherboards.am5?.length || 0) + (state.motherboards.am4?.length || 0);
+        const enabledAccCats = (state.accessories.categories || []).filter((c) => c.enabled).length;
+
+        statsEl.innerHTML = `
+          <div class="flex justify-between"><span>CPU 白名单</span><strong class="text-slate-900">${state.cpus.length} 款</strong></div>
+          <div class="flex justify-between"><span>显卡白名单</span><strong class="text-slate-900">${state.gpus.length} 款</strong></div>
+          <div class="flex justify-between"><span>主板参考档位</span><strong class="text-slate-900">${mbCount} 档</strong></div>
+          <div class="flex justify-between"><span>启用外设品类</span><strong class="text-slate-900">${enabledAccCats} 类</strong></div>
+          <div class="pt-1.5 mt-1.5 border-t border-slate-200 flex justify-between">
+            <span>捡漏线 T1 / T2</span>
+            <strong class="text-indigo-600">${state.params.t1Pct}% / ${state.params.t2Pct}%</strong>
+          </div>
+          <div class="flex justify-between">
+            <span>讲价上限 Dmax</span>
+            <strong class="text-slate-900">¥${state.params.dMax}</strong>
+          </div>
+        `;
+
+        if (undoSlot) {
+          undoSlot.innerHTML = lastBatchSnapshot
+            ? `<button id="btn-undo-batch" type="button" class="text-[11px] font-semibold text-amber-700 hover:text-amber-900 underline">撤销批量调价</button>`
+            : '';
+          const undoBtn = document.getElementById('btn-undo-batch');
+          if (undoBtn) undoBtn.onclick = undoLastBatch;
+        }
+      }
+
+      // ==================== 6. 批量调价与撤销 ====================
+      function undoLastBatch() {
+        if (!lastBatchSnapshot) return;
+        state = deepClone(lastBatchSnapshot);
+        lastBatchSnapshot = null;
+        saveState();
+        renderContent();
+        showToast('已撤销上次批量调价', 'info');
+      }
+
+      function openBatchAdjustModal(defaultScope = 'all_gpu') {
+        openModal({
+          title: '批量涨跌调价',
+          confirmText: '应用批量调价',
+          confirmClass: 'bg-amber-600 hover:bg-amber-700 text-white',
+          bodyHtml: `
+            <div class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">选择调价范围</label>
+                <select id="batch-scope" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="all_gpu">全部显卡 (A2)</option>
+                  <option value="nv_gpu">仅 NVIDIA RTX 40/50 系</option>
+                  <option value="amd9_gpu">仅 AMD RX 9000 系</option>
+                  <option value="amd7_gpu">仅 AMD RX 7000/6750 系</option>
+                  <option value="all_cpu">全部 CPU (A1)</option>
+                  <option value="intel_cpu">仅 Intel LGA1700 CPU</option>
+                  <option value="am5_cpu">仅 AMD AM5 CPU</option>
+                  <option value="am4_cpu">仅 AMD AM4 CPU</option>
+                  <option value="memory">全部内存规格 (A4)</option>
+                  <option value="storage">全部硬盘规格 (A3)</option>
+                  <option value="motherboards">全部主板参考价 (A7)</option>
+                  <option value="accessories">全部外设附件 (A8)</option>
+                </select>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1.5">调整方式</label>
+                  <select id="batch-mode" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="pct">按百分比 (%)</option>
+                    <option value="fixed">按固定金额 (元)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1.5">涨跌数值（负数=降价）</label>
+                  <input id="batch-value" type="number" value="-5" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums" />
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">结果取整规则</label>
+                <select id="batch-round" class="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="10">四舍五入至 10 元（推荐）</option>
+                  <option value="50">四舍五入至 50 元</option>
+                  <option value="1">精确到 1 元</option>
+                </select>
+              </div>
+              <p class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                提示：应用后如需回退，可随时点击左侧栏底部的 <strong>“撤销批量调价”</strong> 恢复。
+              </p>
+            </div>
+          `,
+          onOpen: () => {
+            const sel = document.getElementById('batch-scope');
+            if (sel) sel.value = defaultScope;
+          },
+          onConfirm: () => {
+            const scope = document.getElementById('batch-scope').value;
+            const mode = document.getElementById('batch-mode').value;
+            const val = Number(document.getElementById('batch-value').value);
+            const step = Number(document.getElementById('batch-round').value) || 10;
+            if (!Number.isFinite(val) || val === 0) {
+              showToast('请输入非零的涨跌数值', 'warning');
+              return false;
+            }
+
+            lastBatchSnapshot = deepClone(state);
+            const calcNew = (oldP) => {
+              const raw = mode === 'pct' ? oldP * (1 + val / 100) : oldP + val;
+              return Math.max(0, Math.round(raw / step) * step);
+            };
+
+            let count = 0;
+            const applyArr = (arr, predicate) => {
+              arr.forEach((item) => {
+                if (!predicate || predicate(item)) {
+                  item.price = calcNew(Number(item.price) || 0);
+                  count++;
+                }
+              });
+            };
+
+            if (scope === 'all_gpu') applyArr(state.gpus);
+            else if (scope === 'nv_gpu') applyArr(state.gpus, (g) => g.series.includes('NVIDIA'));
+            else if (scope === 'amd9_gpu') applyArr(state.gpus, (g) => g.series.includes('9000'));
+            else if (scope === 'amd7_gpu') applyArr(state.gpus, (g) => g.series.includes('7000'));
+            else if (scope === 'all_cpu') applyArr(state.cpus);
+            else if (scope === 'intel_cpu') applyArr(state.cpus, (c) => c.platform === 'LGA1700');
+            else if (scope === 'am5_cpu') applyArr(state.cpus, (c) => c.platform === 'AM5');
+            else if (scope === 'am4_cpu') applyArr(state.cpus, (c) => c.platform === 'AM4');
+            else if (scope === 'memory') applyArr(state.memory);
+            else if (scope === 'storage') applyArr(state.storage);
+            else if (scope === 'motherboards') {
+              ['intel', 'am5', 'am4'].forEach((p) => applyArr(state.motherboards[p]));
+            } else if (scope === 'accessories') {
+              state.accessories.categories.forEach((cat) => applyArr(cat.items));
+            }
+
+            saveState();
+            renderContent();
+            showToast(`批量调价完成，共更新 ${count} 项价格`, 'success');
+          },
+        });
+      }
+
+      // ==================== 7. 主内容路由与各标签页渲染 ====================
+      function renderContent() {
+        const container = document.getElementById('tab-content');
+        if (!container) return;
+        if (activeTab === 'cpu') renderCpuTab(container);
+        else if (activeTab === 'gpu') renderGpuTab(container);
+        else if (activeTab === 'memStorage') renderMemStorageTab(container);
+        else if (activeTab === 'boardAcc') renderBoardAccTab(container);
+        else if (activeTab === 'accessories') renderAccessoriesTab(container);
+        else if (activeTab === 'formula') renderFormulaTab(container);
+        else if (activeTab === 'c5sim') renderC5SimTab(container);
+        else if (activeTab === 'export') renderExportTab(container);
+      }
+
+      // ----- Tab 1: CPU 白名单 (A1) -----
+      function renderCpuTab(container) {
+        const seriesOrder = ['Intel LGA1700', 'AMD AM5', 'AMD AM4'];
+        const q = cpuSearch.trim().toLowerCase();
+
+        const groupsHtml = seriesOrder.map((series) => {
+          const list = state.cpus.filter((c) => c.series === series && (!q || c.model.toLowerCase().includes(q) || c.boardRec.toLowerCase().includes(q)));
+          if (q && list.length === 0) return '';
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-bold text-slate-900">${escapeHtml(series)}</h3>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">${list.length} 款</span>
+                </div>
+                <span class="text-xs text-slate-500">单位：元</span>
+              </div>
+              <div class="divide-y divide-slate-100">
+                ${list.length === 0 ? `<div class="p-5 text-center text-xs text-slate-400">暂无型号</div>` : list.map((cpu) => `
+                  <div class="px-5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-bold text-sm text-slate-900">${escapeHtml(cpu.model)}</span>
+                        <span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(cpu.memReq)}</span>
+                      </div>
+                      <div class="text-xs text-slate-500 mt-0.5 truncate">推荐主板：${escapeHtml(cpu.boardRec)}</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                        <button type="button" data-cpu-step="${cpu.id}" data-delta="-50" class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                        <input type="number" data-cpu-price="${cpu.id}" value="${cpu.price}" class="w-20 py-1.5 text-center text-sm font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                        <button type="button" data-cpu-step="${cpu.id}" data-delta="50" class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                      </div>
+                      <button type="button" data-cpu-del="${cpu.id}" title="删除" class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="relative flex-1 min-w-[200px]">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+              <input id="cpu-search-input" type="text" value="${escapeHtml(cpuSearch)}" placeholder="搜索 CPU 型号或主板关键词..." class="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button id="btn-add-cpu" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+              + 新增 CPU 型号
+            </button>
+          </div>
+          ${groupsHtml || `<div class="bg-white p-10 rounded-2xl border border-slate-200 text-center text-sm text-slate-400">未找到匹配的 CPU 型号</div>`}
+        `;
+
+        document.getElementById('cpu-search-input').oninput = (e) => {
+          cpuSearch = e.target.value;
+          renderCpuTab(container);
+          const inp = document.getElementById('cpu-search-input');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        };
+
+        container.querySelectorAll('[data-cpu-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const target = state.cpus.find((c) => c.id === inp.dataset.cpuPrice);
+            if (target) {
+              target.price = Math.max(0, Math.round(Number(inp.value) || 0));
+              inp.value = target.price;
+              saveState();
+            }
+          };
+        });
+
+        container.querySelectorAll('[data-cpu-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const target = state.cpus.find((c) => c.id === btn.dataset.cpuStep);
+            if (target) {
+              target.price = Math.max(0, (Number(target.price) || 0) + Number(btn.dataset.delta));
+              saveState();
+              const inp = container.querySelector(`[data-cpu-price="${target.id}"]`);
+              if (inp) inp.value = target.price;
+            }
+          };
+        });
+
+        container.querySelectorAll('[data-cpu-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const target = state.cpus.find((c) => c.id === btn.dataset.cpuDel);
+            if (!target) return;
+            openModal({
+              title: '删除 CPU 型号',
+              bodyHtml: `确定从白名单中删除 <strong>${escapeHtml(target.model)}</strong> 吗？`,
+              confirmText: '确认删除',
+              confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+              onConfirm: () => {
+                state.cpus = state.cpus.filter((c) => c.id !== target.id);
+                saveState();
+                renderCpuTab(container);
+                showToast(`已删除 ${target.model}`, 'info');
+              },
+            });
+          };
+        });
+
+        document.getElementById('btn-add-cpu').onclick = () => {
+          openModal({
+            title: '新增 CPU 白名单型号',
+            confirmText: '添加',
+            bodyHtml: `
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">所属平台系列</label>
+                  <select id="new-cpu-series" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                    <option value="Intel LGA1700">Intel LGA1700</option>
+                    <option value="AMD AM5">AMD AM5</option>
+                    <option value="AMD AM4">AMD AM4</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">CPU 型号</label>
+                    <input id="new-cpu-model" type="text" placeholder="如 i5-14600K / 7500F" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">预算上限 (元)</label>
+                    <input id="new-cpu-price" type="number" value="800" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">推荐主板</label>
+                  <input id="new-cpu-board" type="text" placeholder="如 B760 / B650 / B550" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+            `,
+            onConfirm: () => {
+              const series = document.getElementById('new-cpu-series').value;
+              const model = document.getElementById('new-cpu-model').value.trim();
+              const price = Math.max(0, Math.round(Number(document.getElementById('new-cpu-price').value) || 0));
+              const boardRec = document.getElementById('new-cpu-board').value.trim() || '主流对应芯片组';
+              if (!model) { showToast('请填写 CPU 型号', 'warning'); return false; }
+              const platform = series.includes('AM5') ? 'AM5' : series.includes('AM4') ? 'AM4' : 'LGA1700';
+              const memReq = platform === 'AM5' ? '必须 DDR5' : platform === 'AM4' ? '必须 DDR4' : 'DDR4 或 DDR5';
+              state.cpus.push({ id: uid('c'), series, model, price, platform, memReq, boardRec });
+              saveState();
+              renderCpuTab(container);
+              showToast(`已添加 CPU：${model}`, 'success');
+            },
+          });
+        };
+      }
+
+      // ----- Tab 2: 显卡白名单 (A2) -----
+      function renderGpuTab(container) {
+        const seriesOrder = ['NVIDIA RTX 40 系 / 50 系', 'AMD RX 9000 系', 'AMD RX 7000 系'];
+        const q = gpuSearch.trim().toLowerCase();
+
+        const groupsHtml = seriesOrder.map((series) => {
+          const list = state.gpus.filter((g) => g.series === series && (!q || g.model.toLowerCase().includes(q)));
+          if (q && list.length === 0) return '';
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <h3 class="text-sm font-bold text-slate-900">${escapeHtml(series)}</h3>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">${list.length} 款</span>
+                </div>
+                <span class="text-xs text-slate-500">显存版本需精确匹配</span>
+              </div>
+              <div class="divide-y divide-slate-100">
+                ${list.length === 0 ? `<div class="p-5 text-center text-xs text-slate-400">暂无型号</div>` : list.map((gpu) => `
+                  <div class="px-5 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 hover:bg-slate-50/70 transition">
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="font-bold text-sm text-slate-900">${escapeHtml(gpu.model)}</span>
+                        <span class="text-[11px] px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">建议电源 ${escapeHtml(gpu.psu)}</span>
+                      </div>
+                      <div class="text-xs text-slate-500 mt-0.5">矿卡风险：${escapeHtml(gpu.risk)}</div>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                        <button type="button" data-gpu-step="${gpu.id}" data-delta="-50" class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                        <input type="number" data-gpu-price="${gpu.id}" value="${gpu.price}" class="w-20 py-1.5 text-center text-sm font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                        <button type="button" data-gpu-step="${gpu.id}" data-delta="50" class="px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                      </div>
+                      <button type="button" data-gpu-del="${gpu.id}" title="删除" class="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="relative flex-1 min-w-[200px]">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+              <input id="gpu-search-input" type="text" value="${escapeHtml(gpuSearch)}" placeholder="搜索显卡型号（如 4060 / 5060 / 9070）..." class="w-full pl-9 pr-4 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button id="btn-add-gpu" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+              + 新增显卡型号
+            </button>
+          </div>
+          ${groupsHtml || `<div class="bg-white p-10 rounded-2xl border border-slate-200 text-center text-sm text-slate-400">未找到匹配的显卡型号</div>`}
+        `;
+
+        document.getElementById('gpu-search-input').oninput = (e) => {
+          gpuSearch = e.target.value;
+          renderGpuTab(container);
+          const inp = document.getElementById('gpu-search-input');
+          if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+        };
+
+        container.querySelectorAll('[data-gpu-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const target = state.gpus.find((g) => g.id === inp.dataset.gpuPrice);
+            if (target) {
+              target.price = Math.max(0, Math.round(Number(inp.value) || 0));
+              inp.value = target.price;
+              saveState();
+            }
+          };
+        });
+
+        container.querySelectorAll('[data-gpu-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const target = state.gpus.find((g) => g.id === btn.dataset.gpuStep);
+            if (target) {
+              target.price = Math.max(0, (Number(target.price) || 0) + Number(btn.dataset.delta));
+              saveState();
+              const inp = container.querySelector(`[data-gpu-price="${target.id}"]`);
+              if (inp) inp.value = target.price;
+            }
+          };
+        });
+
+        container.querySelectorAll('[data-gpu-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const target = state.gpus.find((g) => g.id === btn.dataset.gpuDel);
+            if (!target) return;
+            openModal({
+              title: '删除显卡型号',
+              bodyHtml: `确定从白名单中删除 <strong>${escapeHtml(target.model)}</strong> 吗？`,
+              confirmText: '确认删除',
+              confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+              onConfirm: () => {
+                state.gpus = state.gpus.filter((g) => g.id !== target.id);
+                saveState();
+                renderGpuTab(container);
+                showToast(`已删除 ${target.model}`, 'info');
+              },
+            });
+          };
+        });
+
+        document.getElementById('btn-add-gpu').onclick = () => {
+          openModal({
+            title: '新增显卡白名单型号',
+            confirmText: '添加',
+            bodyHtml: `
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">显卡系列</label>
+                  <select id="new-gpu-series" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                    <option value="NVIDIA RTX 40 系 / 50 系">NVIDIA RTX 40 系 / 50 系</option>
+                    <option value="AMD RX 9000 系">AMD RX 9000 系</option>
+                    <option value="AMD RX 7000 系">AMD RX 7000 系</option>
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">型号（含显存）</label>
+                    <input id="new-gpu-model" type="text" placeholder="如 RTX 5070 Ti 16G" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">预算上限 (元)</label>
+                    <input id="new-gpu-price" type="number" value="3500" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">建议额定电源</label>
+                    <input id="new-gpu-psu" type="text" value="600W" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">矿卡风险说明</label>
+                    <input id="new-gpu-risk" type="text" value="无" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                </div>
+              </div>
+            `,
+            onConfirm: () => {
+              const series = document.getElementById('new-gpu-series').value;
+              const model = document.getElementById('new-gpu-model').value.trim();
+              const price = Math.max(0, Math.round(Number(document.getElementById('new-gpu-price').value) || 0));
+              const psu = document.getElementById('new-gpu-psu').value.trim() || '550W';
+              const risk = document.getElementById('new-gpu-risk').value.trim() || '无';
+              if (!model) { showToast('请填写显卡型号', 'warning'); return false; }
+              state.gpus.push({ id: uid('g'), series, model, price, psu, risk });
+              saveState();
+              renderGpuTab(container);
+              showToast(`已添加显卡：${model}`, 'success');
+            },
+          });
+        };
+      }
+
+      // ----- Tab 3: 存储与内存 (A3/A4) -----
+      function renderMemStorageTab(container) {
+        container.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <!-- A3 硬盘预算上限 -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">A3 硬盘预算上限</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">支持自由增删容量档位，点击名称或说明可直接编辑</p>
+                </div>
+                <button id="btn-add-storage" type="button" class="shrink-0 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition">
+                  + 新增规格
+                </button>
+              </div>
+              <div class="space-y-2.5">
+                ${state.storage.map((st, idx) => `
+                  <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <div class="flex-1 min-w-[140px] space-y-1">
+                      <input type="text" data-st-key="${idx}" value="${escapeHtml(st.key)}" class="w-full text-sm font-bold text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white focus:outline-none px-1 rounded" />
+                      <input type="text" data-st-label="${idx}" value="${escapeHtml(st.label)}" class="w-full text-xs text-slate-500 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white focus:outline-none px-1 rounded" />
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                        <button type="button" data-st-step="${idx}" data-delta="-50" class="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                        <input type="number" data-st-price="${idx}" value="${st.price}" class="w-16 py-1.5 text-center text-sm font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                        <button type="button" data-st-step="${idx}" data-delta="50" class="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                      </div>
+                      <button type="button" data-st-del="${idx}" title="删除规格" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- A4 内存预算上限 -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+              <div class="flex items-start justify-between gap-3 mb-4">
+                <div>
+                  <h2 class="text-base font-bold text-slate-900">A4 内存预算上限</h2>
+                  <p class="text-xs text-slate-500 mt-0.5">支持双通道与单根 DDR4 / DDR5 自由扩展</p>
+                </div>
+                <button id="btn-add-memory" type="button" class="shrink-0 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition">
+                  + 新增规格
+                </button>
+              </div>
+              <div class="space-y-2.5">
+                ${state.memory.map((mem, idx) => `
+                  <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <div class="flex-1 min-w-[140px] space-y-1">
+                      <input type="text" data-mem-key="${idx}" value="${escapeHtml(mem.key)}" class="w-full text-sm font-bold text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white focus:outline-none px-1 rounded" />
+                      <input type="text" data-mem-label="${idx}" value="${escapeHtml(mem.label)}" class="w-full text-xs text-slate-500 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white focus:outline-none px-1 rounded" />
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                      <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                        <button type="button" data-mem-step="${idx}" data-delta="-50" class="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                        <input type="number" data-mem-price="${idx}" value="${mem.price}" class="w-16 py-1.5 text-center text-sm font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                        <button type="button" data-mem-step="${idx}" data-delta="50" class="px-2 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                      </div>
+                      <button type="button" data-mem-del="${idx}" title="删除规格" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+
+        // 硬盘事件
+        container.querySelectorAll('[data-st-key]').forEach((inp) => {
+          inp.onchange = () => { state.storage[Number(inp.dataset.stKey)].key = inp.value.trim() || '未命名'; saveState(); };
+        });
+        container.querySelectorAll('[data-st-label]').forEach((inp) => {
+          inp.onchange = () => { state.storage[Number(inp.dataset.stLabel)].label = inp.value.trim(); saveState(); };
+        });
+        container.querySelectorAll('[data-st-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const idx = Number(inp.dataset.stPrice);
+            state.storage[idx].price = Math.max(0, Math.round(Number(inp.value) || 0));
+            inp.value = state.storage[idx].price;
+            saveState();
+          };
+        });
+        container.querySelectorAll('[data-st-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.stStep);
+            state.storage[idx].price = Math.max(0, (Number(state.storage[idx].price) || 0) + Number(btn.dataset.delta));
+            saveState();
+            const inp = container.querySelector(`[data-st-price="${idx}"]`);
+            if (inp) inp.value = state.storage[idx].price;
+          };
+        });
+        container.querySelectorAll('[data-st-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.stDel);
+            if (state.storage.length <= 1) { showToast('至少保留一个硬盘规格', 'warning'); return; }
+            state.storage.splice(idx, 1);
+            saveState();
+            renderMemStorageTab(container);
+          };
+        });
+
+        // 内存事件
+        container.querySelectorAll('[data-mem-key]').forEach((inp) => {
+          inp.onchange = () => { state.memory[Number(inp.dataset.memKey)].key = inp.value.trim() || '未命名'; saveState(); };
+        });
+        container.querySelectorAll('[data-mem-label]').forEach((inp) => {
+          inp.onchange = () => { state.memory[Number(inp.dataset.memLabel)].label = inp.value.trim(); saveState(); };
+        });
+        container.querySelectorAll('[data-mem-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const idx = Number(inp.dataset.memPrice);
+            state.memory[idx].price = Math.max(0, Math.round(Number(inp.value) || 0));
+            inp.value = state.memory[idx].price;
+            saveState();
+          };
+        });
+        container.querySelectorAll('[data-mem-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.memStep);
+            state.memory[idx].price = Math.max(0, (Number(state.memory[idx].price) || 0) + Number(btn.dataset.delta));
+            saveState();
+            const inp = container.querySelector(`[data-mem-price="${idx}"]`);
+            if (inp) inp.value = state.memory[idx].price;
+          };
+        });
+        container.querySelectorAll('[data-mem-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.memDel);
+            if (state.memory.length <= 1) { showToast('至少保留一个内存规格', 'warning'); return; }
+            state.memory.splice(idx, 1);
+            saveState();
+            renderMemStorageTab(container);
+          };
+        });
+
+        // 新增硬盘弹窗
+        document.getElementById('btn-add-storage').onclick = () => {
+          openModal({
+            title: '新增硬盘规格 (A3)',
+            confirmText: '添加规格',
+            bodyHtml: `
+              <div class="space-y-3">
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">规格标识</label>
+                    <input id="new-st-key" type="text" placeholder="如 256G / 4T / 1T+2T" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">预算上限 (元)</label>
+                    <input id="new-st-price" type="number" value="1800" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">说明备注</label>
+                  <input id="new-st-label" type="text" placeholder="如 4T SSD (系统显示 3725G-3815G)" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+            `,
+            onConfirm: () => {
+              const key = document.getElementById('new-st-key').value.trim();
+              const price = Math.max(0, Math.round(Number(document.getElementById('new-st-price').value) || 0));
+              const label = document.getElementById('new-st-label').value.trim() || `${key} SSD`;
+              if (!key) { showToast('请输入硬盘规格标识', 'warning'); return false; }
+              state.storage.push({ key, label, price });
+              saveState();
+              renderMemStorageTab(container);
+              showToast(`已添加硬盘规格：${key}`, 'success');
+            },
+          });
+        };
+
+        // 新增内存弹窗（含单根/双通道快捷组合）
+        document.getElementById('btn-add-memory').onclick = () => {
+          openModal({
+            title: '新增内存规格 (A4)',
+            confirmText: '添加规格',
+            bodyHtml: `
+              <div class="space-y-3">
+                <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                  <div class="text-xs font-semibold text-indigo-800">快捷组合生成（支持单根 D4 / D5）</div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <select id="q-mem-gen" class="px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg">
+                      <option value="DDR4">DDR4</option>
+                      <option value="DDR5">DDR5</option>
+                    </select>
+                    <select id="q-mem-ch" class="px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg">
+                      <option value="1x">单根 (1x)</option>
+                      <option value="2x">双通道 (2x)</option>
+                    </select>
+                    <select id="q-mem-cap" class="px-2.5 py-1.5 text-xs bg-white border border-indigo-200 rounded-lg">
+                      <option value="8G">8G</option>
+                      <option value="16G" selected>16G</option>
+                      <option value="24G">24G</option>
+                      <option value="32G">32G</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">规格名称</label>
+                    <input id="new-mem-key" type="text" value="DDR4 1x16G" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">预算上限 (元)</label>
+                    <input id="new-mem-price" type="number" value="420" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                  </div>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">说明备注</label>
+                  <input id="new-mem-label" type="text" value="DDR4 1x16G (单根 16G)" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+                </div>
+              </div>
+            `,
+            onOpen: () => {
+              const syncQuick = () => {
+                const gen = document.getElementById('q-mem-gen').value;
+                const ch = document.getElementById('q-mem-ch').value;
+                const cap = document.getElementById('q-mem-cap').value;
+                const capNum = parseInt(cap, 10) || 16;
+                const total = ch === '2x' ? capNum * 2 : capNum;
+                const chLabel = ch === '2x' ? '双通道' : '单根';
+                document.getElementById('new-mem-key').value = `${gen} ${ch}${cap}`;
+                document.getElementById('new-mem-label').value = `${gen} ${ch}${cap} (${chLabel} ${total}G)`;
+              };
+              ['q-mem-gen', 'q-mem-ch', 'q-mem-cap'].forEach((id) => {
+                document.getElementById(id).onchange = syncQuick;
+              });
+            },
+            onConfirm: () => {
+              const key = document.getElementById('new-mem-key').value.trim();
+              const price = Math.max(0, Math.round(Number(document.getElementById('new-mem-price').value) || 0));
+              const label = document.getElementById('new-mem-label').value.trim() || key;
+              if (!key) { showToast('请输入内存规格名称', 'warning'); return false; }
+              state.memory.push({ key, label, price });
+              saveState();
+              renderMemStorageTab(container);
+              showToast(`已添加内存规格：${key}`, 'success');
+            },
+          });
+        };
+      }
+
+      // 通用词库标签组渲染器
+      function renderTagGroupHtml(groupKey, title, subtitle, tags, badgeClass) {
+        return `
+          <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div>
+                <div class="text-xs font-bold text-slate-800">${escapeHtml(title)}</div>
+                ${subtitle ? `<div class="text-[11px] text-slate-500">${escapeHtml(subtitle)}</div>` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${tags.map((tag, idx) => `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border ${badgeClass}">
+                  <span>${escapeHtml(tag)}</span>
+                  <button type="button" data-tg-del="${groupKey}" data-tg-idx="${idx}" class="opacity-60 hover:opacity-100 hover:text-rose-600 ml-0.5 leading-none">&times;</button>
+                </span>
+              `).join('')}
+              <span class="inline-flex items-center" data-tg-add-wrap="${groupKey}">
+                <button type="button" data-tg-add-btn="${groupKey}" class="px-2.5 py-1 rounded-lg text-xs font-medium border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50 transition">+ 添加词条</button>
+              </span>
+            </div>
+          </div>
+        `;
+      }
+
+      function bindTagGroupEvents(container, getArrByKey, rerender) {
+        container.querySelectorAll('[data-tg-del]').forEach((btn) => {
+          btn.onclick = () => {
+            const pane = document.getElementById('right-scroll-pane');
+            const scrollTop = pane ? pane.scrollTop : 0;
+            const arr = getArrByKey(btn.dataset.tgDel);
+            if (!arr) return;
+            arr.splice(Number(btn.dataset.tgIdx), 1);
+            saveState();
+            rerender();
+            if (pane) pane.scrollTop = scrollTop;
+          };
+        });
+
+        container.querySelectorAll('[data-tg-add-btn]').forEach((btn) => {
+          btn.onclick = () => {
+            const key = btn.dataset.tgAddBtn;
+            const wrap = container.querySelector(`[data-tg-add-wrap="${key}"]`);
+            if (!wrap) return;
+            wrap.innerHTML = `<input type="text" placeholder="回车添加..." class="px-2.5 py-1 text-xs w-32 bg-white border border-indigo-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+            const inp = wrap.querySelector('input');
+            inp.focus();
+            const commit = (keepOpen) => {
+              const val = inp.value.trim();
+              const pane = document.getElementById('right-scroll-pane');
+              const scrollTop = pane ? pane.scrollTop : 0;
+              if (val) {
+                const arr = getArrByKey(key);
+                if (arr && !arr.includes(val)) {
+                  arr.push(val);
+                  saveState();
+                }
+              }
+              rerender();
+              if (pane) pane.scrollTop = scrollTop;
+              if (keepOpen) {
+                const nextBtn = container.querySelector(`[data-tg-add-btn="${key}"]`);
+                if (nextBtn) nextBtn.click();
+              }
+            };
+            inp.onkeydown = (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+              else if (e.key === 'Escape') { rerender(); }
+            };
+            inp.onblur = () => commit(false);
+          };
+        });
+      }
+
+      // ----- Tab 4: 打包与主板 (A5/A7) -----
+      function renderBoardAccTab(container) {
+        const a5 = state.bundleA5;
+        const platforms = [
+          { key: 'intel', title: 'Intel LGA1700 主板参考价 (H610/B660/B760/Z690/Z790)' },
+          { key: 'am5', title: 'AMD AM5 主板参考价 (B650/X670/X870/B850，必须 DDR5)' },
+          { key: 'am4', title: 'AMD AM4 主板参考价 (A520/B450/B550/X570，必须 DDR4)' },
+        ];
+
+        const mbTablesHtml = platforms.map((plat) => {
+          const rows = state.motherboards[plat.key] || [];
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+              <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <h3 class="text-sm font-bold text-slate-900">${plat.title}</h3>
+                <span class="text-xs text-slate-500">${rows.length} 档</span>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/50">
+                      <th class="py-2.5 px-4 font-semibold w-44">档次</th>
+                      <th class="py-2.5 px-3 font-semibold w-28">参考价 (元)</th>
+                      <th class="py-2.5 px-4 font-semibold">代表型号（点击标签可编辑，导出自动拼接 |）</th>
+                      <th class="py-2.5 px-3 font-semibold w-12 text-center">删</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-slate-100 text-sm">
+                    ${rows.map((row, rIdx) => `
+                      <tr class="hover:bg-slate-50/60 align-top">
+                        <td class="py-2.5 px-4">
+                          <input type="text" data-mb-tier="${plat.key}:${rIdx}" value="${escapeHtml(row.tier)}" class="w-full text-xs font-semibold text-slate-800 bg-transparent border border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white rounded-lg px-2 py-1 focus:outline-none" />
+                        </td>
+                        <td class="py-2.5 px-3">
+                          <input type="number" data-mb-price="${plat.key}:${rIdx}" value="${row.price}" class="w-24 text-center text-sm font-bold text-indigo-700 bg-white border border-slate-300 rounded-xl py-1 tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                        </td>
+                        <td class="py-2.5 px-4">
+                          <div class="flex flex-wrap items-center gap-1.5">
+                            ${(row.models || []).map((m, mIdx) => `
+                              <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 border border-slate-200 hover:border-indigo-300 transition">
+                                <button type="button" data-mb-edit-tag="${plat.key}:${rIdx}:${mIdx}" class="text-left hover:text-indigo-700">${escapeHtml(m)}</button>
+                                <button type="button" data-mb-del-tag="${plat.key}:${rIdx}:${mIdx}" class="text-slate-400 hover:text-rose-600 ml-0.5 leading-none">&times;</button>
+                              </span>
+                            `).join('')}
+                            <span data-mb-add-wrap="${plat.key}:${rIdx}">
+                              <button type="button" data-mb-add-tag="${plat.key}:${rIdx}" class="px-2 py-1 rounded-lg text-xs font-medium border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50 transition">+ 添加型号</button>
+                            </span>
+                          </div>
+                        </td>
+                        <td class="py-2.5 px-3 text-center">
+                          <button type="button" data-mb-del-row="${plat.key}:${rIdx}" title="删除此档" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                          </button>
+                        </td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              <div class="px-4 py-2.5 bg-slate-50 border-t border-slate-200">
+                <button type="button" data-mb-add-row="${plat.key}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800">+ 新增主板档次</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <!-- A5 精细化面板 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">A5 其他配件打包基准 (主板 + 电源 + 机箱 + 散热)</h2>
+                <p class="text-xs text-slate-500 mt-0.5">强制遵循低档位优先原则，且受下方 A7 主板封顶阈值约束；C5 对照表默认采用 base 档</p>
+              </div>
+              <div class="flex items-center gap-2.5 px-3.5 py-2 rounded-xl border ${a5.highPenaltyEnabled ? 'bg-amber-50/80 border-amber-300' : 'bg-slate-50 border-slate-200'}">
+                <button id="a5-penalty-switch" type="button" role="switch" aria-checked="${a5.highPenaltyEnabled ? 'true' : 'false'}" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${a5.highPenaltyEnabled ? 'bg-amber-500' : 'bg-slate-300'}">
+                  <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${a5.highPenaltyEnabled ? 'translate-x-4' : 'translate-x-0'}"></span>
+                </button>
+                <div class="text-xs">
+                  <div class="font-bold text-slate-800">高配惩罚复算</div>
+                  <div class="text-[11px] text-slate-500">命中 high 须用 base 复算取更严</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 三档卡片 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <!-- low -->
+              <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-slate-700">low 档（杂牌 / 入门板）</span>
+                  <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600">优先级最高</span>
+                </div>
+                <div class="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                  <button type="button" data-a5-step="low" data-delta="-50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                  <input type="number" id="a5-low" value="${a5.low}" class="w-full py-2 text-center text-base font-bold text-slate-900 tabular-nums focus:outline-none" />
+                  <button type="button" data-a5-step="low" data-delta="50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                </div>
+                <div>
+                  <div class="text-[11px] text-slate-400 mb-1">参考构成说明（调价对照，不单独拆算）</div>
+                  <input type="text" id="a5-low-note" value="${escapeHtml(a5.lowNote)}" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-600 focus:outline-none focus:border-indigo-400" />
+                </div>
+              </div>
+
+              <!-- base -->
+              <div class="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/30 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-indigo-700">base 档（主流默认档）</span>
+                  <span class="text-[11px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">C5 默认基准</span>
+                </div>
+                <div class="flex items-center rounded-xl border border-indigo-300 bg-white overflow-hidden">
+                  <button type="button" data-a5-step="base" data-delta="-50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                  <input type="number" id="a5-base" value="${a5.base}" class="w-full py-2 text-center text-base font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                  <button type="button" data-a5-step="base" data-delta="50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                </div>
+                <div>
+                  <div class="text-[11px] text-slate-400 mb-1">参考构成说明（调价对照，不单独拆算）</div>
+                  <input type="text" id="a5-base-note" value="${escapeHtml(a5.baseNote)}" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-600 focus:outline-none focus:border-indigo-400" />
+                </div>
+              </div>
+
+              <!-- high -->
+              <div class="p-4 rounded-2xl border border-slate-200 bg-slate-50/40 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-slate-700">high 档（旗舰三要素）</span>
+                  <span class="text-[11px] px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-600">需过 A7 封顶</span>
+                </div>
+                <div class="flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                  <button type="button" data-a5-step="high" data-delta="-50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-50</button>
+                  <input type="number" id="a5-high" value="${a5.high}" class="w-full py-2 text-center text-base font-bold text-slate-900 tabular-nums focus:outline-none" />
+                  <button type="button" data-a5-step="high" data-delta="50" class="px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+50</button>
+                </div>
+                <div>
+                  <div class="text-[11px] text-slate-400 mb-1">参考构成说明（调价对照，不单独拆算）</div>
+                  <input type="text" id="a5-high-note" value="${escapeHtml(a5.highNote)}" class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-600 focus:outline-none focus:border-indigo-400" />
+                </div>
+              </div>
+            </div>
+
+            <!-- A7 主板参考价封顶分界线 -->
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5">
+                <span class="w-7 h-7 rounded-lg bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">封</span>
+                <div>
+                  <div class="text-xs font-bold text-slate-800">A7 主板参考价封顶分界线</div>
+                  <div class="text-[11px] text-slate-500">同步控制下方 A7 封顶表与导出 Prompt 中的档位上限规则</div>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <span class="text-slate-600">主板 ≤</span>
+                  <input id="a5-cap-low" type="number" value="${a5.capLowMax}" class="w-16 text-center font-bold text-slate-900 border border-slate-300 rounded-lg py-0.5 tabular-nums focus:outline-none focus:border-indigo-500" />
+                  <span class="text-slate-600">→ 封顶 low</span>
+                </div>
+                <div class="inline-flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+                  <span id="a5-cap-mid-label" class="text-slate-600">${a5.capLowMax} ~</span>
+                  <input id="a5-cap-base" type="number" value="${a5.capBaseMax}" class="w-16 text-center font-bold text-indigo-700 border border-indigo-300 rounded-lg py-0.5 tabular-nums focus:outline-none focus:border-indigo-500" />
+                  <span class="text-slate-600">→ 封顶 base</span>
+                </div>
+                <div id="a5-cap-high-label" class="inline-flex items-center px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 font-semibold">
+                  > ${a5.capBaseMax} 才允许 high
+                </div>
+              </div>
+            </div>
+
+            <!-- 第二层：特征词库标签 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              ${renderTagGroupHtml('gold', '一线金牌电源词库', '用于入门板升 base / 旗舰板升 high 凭证', a5.goldPsuBrands, 'bg-emerald-50 text-emerald-800 border-emerald-200')}
+              ${renderTagGroupHtml('junk', '杂牌 / 拉低档位词库', '命中直接压回 low 档', a5.junkPsuBrands, 'bg-rose-50 text-rose-800 border-rose-200')}
+              ${renderTagGroupHtml('highEl', '高配三要素（旗舰板 & 水冷）', '三要素齐全才允许 high 档', a5.highElements, 'bg-indigo-50 text-indigo-800 border-indigo-200')}
+            </div>
+          </div>
+
+          <!-- A7 主板参考价标题 -->
+          <div class="pt-1">
+            <h2 class="text-base font-bold text-slate-900">A7 常见主板型号参考价（仅用于校验并封顶 A5）</h2>
+            <p class="text-xs text-slate-500 mt-0.5">
+              ≤${a5.capLowMax} 封顶 low；${a5.capLowMax}~${a5.capBaseMax} 封顶 base；>${a5.capBaseMax} 才允许 high。点击任意型号标签可直接行内编辑。
+            </p>
+          </div>
+          ${mbTablesHtml}
+        `;
+
+        // 绑定 A5 事件
+        const rerenderKeepScroll = () => {
+          const pane = document.getElementById('right-scroll-pane');
+          const top = pane ? pane.scrollTop : 0;
+          renderBoardAccTab(container);
+          if (pane) pane.scrollTop = top;
+        };
+
+        document.getElementById('a5-penalty-switch').onclick = () => {
+          state.bundleA5.highPenaltyEnabled = !state.bundleA5.highPenaltyEnabled;
+          saveState();
+          rerenderKeepScroll();
+        };
+
+        ['low', 'base', 'high'].forEach((tier) => {
+          const inp = document.getElementById(`a5-${tier}`);
+          inp.onchange = () => {
+            state.bundleA5[tier] = Math.max(0, Math.round(Number(inp.value) || 0));
+            inp.value = state.bundleA5[tier];
+            saveState();
+          };
+          const noteInp = document.getElementById(`a5-${tier}-note`);
+          noteInp.onchange = () => {
+            state.bundleA5[`${tier}Note`] = noteInp.value.trim();
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-a5-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const tier = btn.dataset.a5Step;
+            state.bundleA5[tier] = Math.max(0, (Number(state.bundleA5[tier]) || 0) + Number(btn.dataset.delta));
+            saveState();
+            const inp = document.getElementById(`a5-${tier}`);
+            if (inp) inp.value = state.bundleA5[tier];
+          };
+        });
+
+        document.getElementById('a5-cap-low').onchange = (e) => {
+          state.bundleA5.capLowMax = Math.max(0, Math.round(Number(e.target.value) || 0));
+          saveState();
+          rerenderKeepScroll();
+        };
+        document.getElementById('a5-cap-base').onchange = (e) => {
+          state.bundleA5.capBaseMax = Math.max(state.bundleA5.capLowMax, Math.round(Number(e.target.value) || 0));
+          saveState();
+          rerenderKeepScroll();
+        };
+
+        bindTagGroupEvents(
+          container,
+          (key) => (key === 'gold' ? state.bundleA5.goldPsuBrands : key === 'junk' ? state.bundleA5.junkPsuBrands : state.bundleA5.highElements),
+          rerenderKeepScroll
+        );
+
+        // 绑定 A7 主板事件
+        container.querySelectorAll('[data-mb-tier]').forEach((inp) => {
+          inp.onchange = () => {
+            const [plat, idx] = inp.dataset.mbTier.split(':');
+            state.motherboards[plat][Number(idx)].tier = inp.value.trim() || '未命名档次';
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-mb-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const [plat, idx] = inp.dataset.mbPrice.split(':');
+            state.motherboards[plat][Number(idx)].price = Math.max(0, Math.round(Number(inp.value) || 0));
+            inp.value = state.motherboards[plat][Number(idx)].price;
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-mb-del-tag]').forEach((btn) => {
+          btn.onclick = () => {
+            const [plat, rIdx, mIdx] = btn.dataset.mbDelTag.split(':');
+            state.motherboards[plat][Number(rIdx)].models.splice(Number(mIdx), 1);
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-mb-edit-tag]').forEach((btn) => {
+          btn.onclick = () => {
+            const [plat, rIdx, mIdx] = btn.dataset.mbEditTag.split(':');
+            const curVal = state.motherboards[plat][Number(rIdx)].models[Number(mIdx)];
+            const span = btn.parentElement;
+            span.innerHTML = `<input type="text" value="${escapeHtml(curVal)}" class="px-1.5 py-0.5 text-xs w-44 bg-white border border-indigo-400 rounded focus:outline-none" />`;
+            const inp = span.querySelector('input');
+            inp.focus();
+            inp.select();
+            const commit = () => {
+              const nv = inp.value.trim();
+              if (nv) state.motherboards[plat][Number(rIdx)].models[Number(mIdx)] = nv;
+              saveState();
+              rerenderKeepScroll();
+            };
+            inp.onkeydown = (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(); }
+              else if (e.key === 'Escape') { rerenderKeepScroll(); }
+            };
+            inp.onblur = commit;
+          };
+        });
+
+        container.querySelectorAll('[data-mb-add-tag]').forEach((btn) => {
+          btn.onclick = () => {
+            const key = btn.dataset.mbAddTag;
+            const [plat, rIdx] = key.split(':');
+            const wrap = container.querySelector(`[data-mb-add-wrap="${key}"]`);
+            if (!wrap) return;
+            wrap.innerHTML = `<input type="text" placeholder="输入主板型号，回车添加..." class="px-2.5 py-1 text-xs w-44 bg-white border border-indigo-400 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" />`;
+            const inp = wrap.querySelector('input');
+            inp.focus();
+            const commit = (keepOpen) => {
+              const val = inp.value.trim();
+              if (val) {
+                state.motherboards[plat][Number(rIdx)].models.push(val);
+                saveState();
+              }
+              rerenderKeepScroll();
+              if (keepOpen) {
+                const nextBtn = container.querySelector(`[data-mb-add-tag="${key}"]`);
+                if (nextBtn) nextBtn.click();
+              }
+            };
+            inp.onkeydown = (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+              else if (e.key === 'Escape') { rerenderKeepScroll(); }
+            };
+            inp.onblur = () => commit(false);
+          };
+        });
+
+        container.querySelectorAll('[data-mb-del-row]').forEach((btn) => {
+          btn.onclick = () => {
+            const [plat, rIdx] = btn.dataset.mbDelRow.split(':');
+            state.motherboards[plat].splice(Number(rIdx), 1);
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-mb-add-row]').forEach((btn) => {
+          btn.onclick = () => {
+            const plat = btn.dataset.mbAddRow;
+            state.motherboards[plat].push({ tier: '新档次', price: 250, models: [] });
+            saveState();
+            rerenderKeepScroll();
+            showToast('已新增主板档次', 'success');
+          };
+        });
+      }
+
+      // ----- Tab 5: 外设附件库 (A8) -----
+      function renderAccessoriesTab(container) {
+        const acc = state.accessories;
+
+        const rerenderKeepScroll = () => {
+          const pane = document.getElementById('right-scroll-pane');
+          const top = pane ? pane.scrollTop : 0;
+          renderAccessoriesTab(container);
+          if (pane) pane.scrollTop = top;
+        };
+
+        const catsHtml = acc.categories.map((cat, cIdx) => `
+          <div class="bg-white rounded-2xl border ${cat.enabled ? 'border-slate-200' : 'border-slate-200 opacity-75'} shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <button type="button" role="switch" aria-checked="${cat.enabled ? 'true' : 'false'}" data-acc-toggle="${cIdx}" class="relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none ${cat.enabled ? 'bg-indigo-600' : 'bg-slate-300'}">
+                  <span class="pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${cat.enabled ? 'translate-x-4' : 'translate-x-0'}"></span>
+                </button>
+                <input type="text" data-acc-cat-name="${cIdx}" value="${escapeHtml(cat.name)}" class="text-sm font-bold text-slate-900 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white focus:outline-none px-1 rounded w-36" />
+                <span class="text-xs px-2 py-0.5 rounded-full ${cat.enabled ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-200 text-slate-500'}">
+                  ${cat.enabled ? `${cat.items.length} 个档位` : '已停用 · 不写入 Prompt'}
+                </span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" data-acc-add-item="${cIdx}" class="text-xs font-semibold text-indigo-600 hover:text-indigo-800 px-2.5 py-1 rounded-lg hover:bg-indigo-50 transition">+ 新增档位</button>
+                <button type="button" data-acc-del-cat="${cIdx}" title="删除品类" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="divide-y divide-slate-100">
+              ${cat.items.length === 0 ? `<div class="p-5 text-center text-xs text-slate-400">暂无档位，请点击右上角新增</div>` : cat.items.map((item, iIdx) => `
+                <div class="px-5 py-3.5 space-y-2 hover:bg-slate-50/50">
+                  <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap sm:flex-nowrap items-center gap-2 flex-1 min-w-[200px]">
+                      <input type="text" data-acc-item-name="${cIdx}:${iIdx}" value="${escapeHtml(item.name)}" class="text-sm font-bold text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-indigo-500 focus:bg-white rounded-lg px-2 py-1 w-40 focus:outline-none" />
+                      <input type="text" data-acc-item-spec="${cIdx}:${iIdx}" value="${escapeHtml(item.spec)}" placeholder="规格说明..." class="flex-1 min-w-[160px] text-xs text-slate-600 bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-lg px-2.5 py-1.5 focus:outline-none" />
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-xs text-slate-400">保守价</span>
+                      <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+                        <button type="button" data-acc-item-step="${cIdx}:${iIdx}" data-delta="-20" class="px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-r border-slate-200">-20</button>
+                        <input type="number" data-acc-item-price="${cIdx}:${iIdx}" value="${item.price}" class="w-16 py-1 text-center text-sm font-bold text-indigo-700 tabular-nums focus:outline-none" />
+                        <button type="button" data-acc-item-step="${cIdx}:${iIdx}" data-delta="20" class="px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 border-l border-slate-200">+20</button>
+                      </div>
+                      <button type="button" data-acc-del-item="${cIdx}:${iIdx}" title="删除档位" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5 pl-1">
+                    <span class="text-[11px] text-slate-400 mr-1">代表品牌/特征：</span>
+                    ${(item.tags || []).map((t, tIdx) => `
+                      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs bg-slate-100 text-slate-700 border border-slate-200">
+                        <span>${escapeHtml(t)}</span>
+                        <button type="button" data-acc-del-tag="${cIdx}:${iIdx}:${tIdx}" class="text-slate-400 hover:text-rose-600 leading-none">&times;</button>
+                      </span>
+                    `).join('')}
+                    <span data-acc-add-tag-wrap="${cIdx}:${iIdx}">
+                      <button type="button" data-acc-add-tag="${cIdx}:${iIdx}" class="px-2 py-0.5 rounded-md text-[11px] font-medium border border-dashed border-indigo-300 text-indigo-600 hover:bg-indigo-50 transition">+ 特征标签</button>
+                    </span>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `).join('');
+
+        container.innerHTML = `
+          <!-- 全局规则与铁律 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">A8 外设附件保守估价库</h2>
+                <p class="text-xs text-slate-500 mt-0.5">同品类多件只取最高档，不叠加；停用品类不会写入 Prompt 与试算器</p>
+              </div>
+              <div class="flex items-center gap-3">
+                <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200">
+                  <span class="text-xs font-semibold text-amber-800">合计封顶上限 (元)：</span>
+                  <input id="acc-cap-input" type="number" value="${acc.cap}" class="w-16 text-center text-sm font-bold text-slate-900 bg-white border border-amber-300 rounded-lg py-0.5 tabular-nums focus:outline-none" />
+                </div>
+                <button id="btn-add-acc-cat" type="button" class="px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                  + 新增外设品类
+                </button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              ${renderTagGroupHtml('trigger', '整套计入触发词', '命中时按 A8 计入 S', acc.triggerKeywords, 'bg-emerald-50 text-emerald-800 border-emerald-200')}
+              ${renderTagGroupHtml('exclude', '单主机归零词', '命中时 A8 强制计 0', acc.excludeKeywords, 'bg-rose-50 text-rose-800 border-rose-200')}
+              ${renderTagGroupHtml('highend', '高价值排除外设', '通常单卖，不计入整机估价', acc.highEndExcludes, 'bg-amber-50 text-amber-800 border-amber-200')}
+            </div>
+          </div>
+
+          ${catsHtml}
+        `;
+
+        document.getElementById('acc-cap-input').onchange = (e) => {
+          state.accessories.cap = Math.max(0, Math.round(Number(e.target.value) || 0));
+          e.target.value = state.accessories.cap;
+          saveState();
+        };
+
+        bindTagGroupEvents(
+          container,
+          (key) => (key === 'trigger' ? state.accessories.triggerKeywords : key === 'exclude' ? state.accessories.excludeKeywords : state.accessories.highEndExcludes),
+          rerenderKeepScroll
+        );
+
+        document.getElementById('btn-add-acc-cat').onclick = () => {
+          openModal({
+            title: '新增外设品类',
+            confirmText: '添加品类',
+            bodyHtml: `
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">品类名称</label>
+                <input id="new-acc-cat-name" type="text" placeholder="如 显示器支架 / 摄像头 / 麦克风" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+              </div>
+            `,
+            onConfirm: () => {
+              const name = document.getElementById('new-acc-cat-name').value.trim();
+              if (!name) { showToast('请输入品类名称', 'warning'); return false; }
+              state.accessories.categories.push({
+                id: uid('cat'),
+                name,
+                enabled: true,
+                items: [{ id: uid('acc'), name: `普通${name}`, spec: '常规入门款', price: 30, tags: [] }],
+              });
+              saveState();
+              rerenderKeepScroll();
+              showToast(`已新增外设品类：${name}`, 'success');
+            },
+          });
+        };
+
+        container.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
+          btn.onclick = () => {
+            const cIdx = Number(btn.dataset.accToggle);
+            state.accessories.categories[cIdx].enabled = !state.accessories.categories[cIdx].enabled;
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-cat-name]').forEach((inp) => {
+          inp.onchange = () => {
+            state.accessories.categories[Number(inp.dataset.accCatName)].name = inp.value.trim() || '未命名';
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-del-cat]').forEach((btn) => {
+          btn.onclick = () => {
+            const cIdx = Number(btn.dataset.accDelCat);
+            const cat = state.accessories.categories[cIdx];
+            openModal({
+              title: '删除外设品类',
+              bodyHtml: `确定删除外设品类 <strong>${escapeHtml(cat.name)}</strong> 及其下所有档位吗？`,
+              confirmText: '确认删除',
+              confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+              onConfirm: () => {
+                state.accessories.categories.splice(cIdx, 1);
+                saveState();
+                rerenderKeepScroll();
+              },
+            });
+          };
+        });
+
+        container.querySelectorAll('[data-acc-add-item]').forEach((btn) => {
+          btn.onclick = () => {
+            const cIdx = Number(btn.dataset.accAddItem);
+            state.accessories.categories[cIdx].items.push({ id: uid('acc'), name: '新档位', spec: '规格说明', price: 50, tags: [] });
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-item-name]').forEach((inp) => {
+          inp.onchange = () => {
+            const [cIdx, iIdx] = inp.dataset.accItemName.split(':').map(Number);
+            state.accessories.categories[cIdx].items[iIdx].name = inp.value.trim() || '未命名';
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-item-spec]').forEach((inp) => {
+          inp.onchange = () => {
+            const [cIdx, iIdx] = inp.dataset.accItemSpec.split(':').map(Number);
+            state.accessories.categories[cIdx].items[iIdx].spec = inp.value.trim();
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-item-price]').forEach((inp) => {
+          inp.onchange = () => {
+            const [cIdx, iIdx] = inp.dataset.accItemPrice.split(':').map(Number);
+            state.accessories.categories[cIdx].items[iIdx].price = Math.max(0, Math.round(Number(inp.value) || 0));
+            inp.value = state.accessories.categories[cIdx].items[iIdx].price;
+            saveState();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-item-step]').forEach((btn) => {
+          btn.onclick = () => {
+            const [cIdx, iIdx] = btn.dataset.accItemStep.split(':').map(Number);
+            const item = state.accessories.categories[cIdx].items[iIdx];
+            item.price = Math.max(0, (Number(item.price) || 0) + Number(btn.dataset.delta));
+            saveState();
+            const inp = container.querySelector(`[data-acc-item-price="${cIdx}:${iIdx}"]`);
+            if (inp) inp.value = item.price;
+          };
+        });
+
+        container.querySelectorAll('[data-acc-del-item]').forEach((btn) => {
+          btn.onclick = () => {
+            const [cIdx, iIdx] = btn.dataset.accDelItem.split(':').map(Number);
+            state.accessories.categories[cIdx].items.splice(iIdx, 1);
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-del-tag]').forEach((btn) => {
+          btn.onclick = () => {
+            const [cIdx, iIdx, tIdx] = btn.dataset.accDelTag.split(':').map(Number);
+            state.accessories.categories[cIdx].items[iIdx].tags.splice(tIdx, 1);
+            saveState();
+            rerenderKeepScroll();
+          };
+        });
+
+        container.querySelectorAll('[data-acc-add-tag]').forEach((btn) => {
+          btn.onclick = () => {
+            const key = btn.dataset.accAddTag;
+            const [cIdx, iIdx] = key.split(':').map(Number);
+            const wrap = container.querySelector(`[data-acc-add-tag-wrap="${key}"]`);
+            if (!wrap) return;
+            wrap.innerHTML = `<input type="text" placeholder="回车添加..." class="px-2 py-0.5 text-xs w-28 bg-white border border-indigo-400 rounded-md focus:outline-none" />`;
+            const inp = wrap.querySelector('input');
+            inp.focus();
+            const commit = (keepOpen) => {
+              const val = inp.value.trim();
+              if (val) {
+                state.accessories.categories[cIdx].items[iIdx].tags.push(val);
+                saveState();
+              }
+              rerenderKeepScroll();
+              if (keepOpen) {
+                const nextBtn = container.querySelector(`[data-acc-add-tag="${key}"]`);
+                if (nextBtn) nextBtn.click();
+              }
+            };
+            inp.onkeydown = (e) => {
+              if (e.key === 'Enter') { e.preventDefault(); commit(true); }
+              else if (e.key === 'Escape') { rerenderKeepScroll(); }
+            };
+            inp.onblur = () => commit(false);
+          };
+        });
+      }
+
+      // ----- Tab 6: 公式与系数 (C2/C4/G16) -----
+      function renderFormulaTab(container) {
+        const p = state.params;
+        const rerenderKeepScroll = () => {
+          const pane = document.getElementById('right-scroll-pane');
+          const top = pane ? pane.scrollTop : 0;
+          renderFormulaTab(container);
+          if (pane) pane.scrollTop = top;
+        };
+
+        container.innerHTML = `
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">版本与核心判定线系数 (C2)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">修改后会自动同步重算 C5 对照表、C6 边界示例、试算器及两份导出的 Prompt</p>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">配置代号 / 版本号</label>
+                <input id="p-version" type="text" value="${escapeHtml(p.version)}" class="w-full px-3 py-2 text-sm font-mono bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">捡漏线 T1 系数 (%)</label>
+                <input id="p-t1" type="number" value="${p.t1Pct}" class="w-full px-3 py-2 text-sm font-bold text-indigo-700 bg-white border border-slate-300 rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">高性价比线 T2 系数 (%)</label>
+                <input id="p-t2" type="number" value="${p.t2Pct}" class="w-full px-3 py-2 text-sm font-bold text-emerald-700 bg-white border border-slate-300 rounded-xl tabular-nums focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">C4 整机讲价额度表 (元)</h2>
+              <p class="text-xs text-slate-500 mt-0.5">只允许整机总价一次性讲价，严禁拆配件累加或超过 Dmax</p>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">最大讲价上限 Dmax</label>
+                <input id="p-dmax" type="number" value="${p.dMax}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">明示可小刀 / 可议价</label>
+                <input id="p-dsmall" type="number" value="${p.dSmall}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">急出 / 退坑 / 搬家</label>
+                <input id="p-durgent" type="number" value="${p.dUrgent}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">急出 + 可议价双重信号</label>
+                <input id="p-durgentneg" type="number" value="${p.dUrgentNeg}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">兜底强试探 (超T1≤100)</label>
+                <input id="p-dfstrong" type="number" value="${p.dFallbackStrong}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">兜底弱试探 (超T1 100~Dmax)</label>
+                <input id="p-dfweak" type="number" value="${p.dFallbackWeak}" class="w-full px-3 py-2 text-sm font-bold text-slate-900 border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+            ${renderTagGroupHtml('g16', 'G16 自提默认推荐城市白名单', '处于白名单内的自提商品正常推送，其他城市自提降级 REVIEW 并提示买家', p.g16Cities, 'bg-indigo-50 text-indigo-800 border-indigo-200')}
+          </div>
+        `;
+
+        const bindNum = (id, key) => {
+          document.getElementById(id).onchange = (e) => {
+            state.params[key] = Math.max(0, Math.round(Number(e.target.value) || 0));
+            e.target.value = state.params[key];
+            saveState();
+          };
+        };
+        document.getElementById('p-version').onchange = (e) => {
+          state.params.version = e.target.value.trim() || 'EagleEye-V7.5-DESKTOP';
+          saveState();
+        };
+        bindNum('p-t1', 't1Pct');
+        bindNum('p-t2', 't2Pct');
+        bindNum('p-dmax', 'dMax');
+        bindNum('p-dsmall', 'dSmall');
+        bindNum('p-durgent', 'dUrgent');
+        bindNum('p-durgentneg', 'dUrgentNeg');
+        bindNum('p-dfstrong', 'dFallbackStrong');
+        bindNum('p-dfweak', 'dFallbackWeak');
+
+        bindTagGroupEvents(container, () => state.params.g16Cities, rerenderKeepScroll);
+      }
+
+      // ----- Tab 7: C5 对照表 & 估价试算器 -----
+      function calcComboS(combo) {
+        const cpuObj = state.cpus.find((c) => c.model === combo.cpu);
+        const gpuObj = state.gpus.find((g) => g.model === combo.gpu);
+        const stObj = state.storage.find((s) => s.key === combo.storage);
+        const memObj = state.memory.find((m) => m.key === combo.memory);
+        const S = (cpuObj?.price || 0) + (gpuObj?.price || 0) + (stObj?.price || 0) + (memObj?.price || 0) + (Number(state.bundleA5.base) || 400);
+        return {
+          S,
+          T1: calcLine(S, state.params.t1Pct),
+          T2: calcLine(S, state.params.t2Pct),
+          valid: Boolean(cpuObj && gpuObj && stObj && memObj),
+        };
+      }
+
+      function renderC5SimTab(container) {
+        const enabledCats = (state.accessories.categories || []).filter((c) => c.enabled);
+
+        const evaluateSim = () => {
+          const cpuObj = state.cpus.find((c) => c.model === simState.cpu) || state.cpus[0];
+          const gpuObj = state.gpus.find((g) => g.model === simState.gpu) || state.gpus[0];
+          const stObj = state.storage.find((s) => s.key === simState.storage) || state.storage[0];
+          const memObj = state.memory.find((m) => m.key === simState.memory) || state.memory[0];
+          const a5Price = Number(state.bundleA5[simState.a5Tier]) || 0;
+
+          let accRaw = 0;
+          enabledCats.forEach((cat) => {
+            const chosenId = simState.accessories[cat.id];
+            const found = cat.items.find((i) => i.id === chosenId);
+            if (found) accRaw += Number(found.price) || 0;
+          });
+          const accUsed = Math.min(accRaw, Number(state.accessories.cap) || 600);
+
+          const baseSumNoA5 = (cpuObj?.price || 0) + (gpuObj?.price || 0) + (stObj?.price || 0) + (memObj?.price || 0) + accUsed;
+          const S = baseSumNoA5 + a5Price;
+          const T1 = calcLine(S, state.params.t1Pct);
+          const T2 = calcLine(S, state.params.t2Pct);
+          const P0 = (Number(simState.listedPrice) || 0) + (Number(simState.shipping) || 0);
+
+          const p = state.params;
+          let D = 0;
+          if (simState.negType === 'refused') D = 0;
+          else if (simState.negType === 'small') D = p.dSmall;
+          else if (simState.negType === 'urgent') D = p.dUrgent;
+          else if (simState.negType === 'urgent_neg') D = p.dUrgentNeg;
+          else if (P0 > T1 && P0 <= T1 + p.dMax) {
+            D = P0 - T1 <= 100 ? p.dFallbackStrong : p.dFallbackWeak;
+          }
+          D = Math.min(D, p.dMax);
+          const Peff = P0 - D;
+
+          const getChannel = (sVal, t1Val, t2Val) => {
+            if (P0 > sVal) return { ch: 'REJECT', reason: '命中 G08：挂价 P0 已超过总价值上限 S' };
+            if (P0 > t1Val + p.dMax) return { ch: 'REJECT', reason: `命中 G09：挂价 P0 超出 T1+${p.dMax}` };
+            if (Peff > t1Val) return { ch: 'REJECT', reason: '命中 G09：谈后 P_eff 仍高于捡漏线 T1' };
+            if (Peff <= t2Val) return { ch: 'PUSH_DEEP', reason: `超级捡漏！低于高性价比线 T2 共 ¥${t2Val - Peff}` };
+            return { ch: 'PUSH', reason: `达标捡漏！低于捡漏线 T1 共 ¥${t1Val - Peff}` };
+          };
+
+          let res = getChannel(S, T1, T2);
+          let penaltyNote = '';
+          if (simState.a5Tier === 'high' && state.bundleA5.highPenaltyEnabled) {
+            const sBase = baseSumNoA5 + (Number(state.bundleA5.base) || 400);
+            const t1Base = calcLine(sBase, p.t1Pct);
+            const t2Base = calcLine(sBase, p.t2Pct);
+            const resBase = getChannel(sBase, t1Base, t2Base);
+            const rank = { REJECT: 0, PUSH: 1, PUSH_DEEP: 2 };
+            if (rank[resBase.ch] < rank[res.ch]) {
+              res = resBase;
+              penaltyNote = `（触发高配惩罚复算：按 base 档 S=${sBase}/T1=${t1Base} 降级为 ${resBase.ch}）`;
+            }
+          }
+
+          return { S, T1, T2, P0, D, Peff, accUsed, res, penaltyNote };
+        };
+
+        const r = evaluateSim();
+        const badgeStyle =
+          r.res.ch === 'PUSH_DEEP'
+            ? 'bg-emerald-600 text-white'
+            : r.res.ch === 'PUSH'
+            ? 'bg-indigo-600 text-white'
+            : 'bg-rose-600 text-white';
+
+        container.innerHTML = `
+          <!-- 实时估价试算器 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">实时整机估价试算器</h2>
+                <p class="text-xs text-slate-500 mt-0.5">模拟闲鱼商品挂价与议价信号，即时校验 S / T1 / T2 与推送通道</p>
+              </div>
+              <span class="px-3 py-1 rounded-xl text-xs font-bold ${badgeStyle}">${r.res.ch}</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">CPU (A1)</label>
+                <select id="sim-cpu" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  ${state.cpus.map((c) => `<option value="${escapeHtml(c.model)}" ${c.model === simState.cpu ? 'selected' : ''}>${escapeHtml(c.model)} (¥${c.price})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">显卡 (A2)</label>
+                <select id="sim-gpu" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  ${state.gpus.map((g) => `<option value="${escapeHtml(g.model)}" ${g.model === simState.gpu ? 'selected' : ''}>${escapeHtml(g.model)} (¥${g.price})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">硬盘 (A3)</label>
+                <select id="sim-storage" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  ${state.storage.map((s) => `<option value="${escapeHtml(s.key)}" ${s.key === simState.storage ? 'selected' : ''}>${escapeHtml(s.key)} (¥${s.price})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">内存 (A4)</label>
+                <select id="sim-memory" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  ${state.memory.map((m) => `<option value="${escapeHtml(m.key)}" ${m.key === simState.memory ? 'selected' : ''}>${escapeHtml(m.key)} (¥${m.price})</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">其他打包 (A5)</label>
+                <select id="sim-a5" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  <option value="low" ${simState.a5Tier === 'low' ? 'selected' : ''}>low 档 (¥${state.bundleA5.low})</option>
+                  <option value="base" ${simState.a5Tier === 'base' ? 'selected' : ''}>base 档 (¥${state.bundleA5.base})</option>
+                  <option value="high" ${simState.a5Tier === 'high' ? 'selected' : ''}>high 档 (¥${state.bundleA5.high})</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">闲鱼挂价 (元)</label>
+                <input id="sim-price" type="number" value="${simState.listedPrice}" class="w-full px-3 py-2 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">运费 / 到付预估 (元)</label>
+                <input id="sim-ship" type="number" value="${simState.shipping}" class="w-full px-3 py-2 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-xl tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">议价信号 (C4)</label>
+                <select id="sim-neg" class="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl">
+                  <option value="none" ${simState.negType === 'none' ? 'selected' : ''}>无明确信号（可触发兜底）</option>
+                  <option value="small" ${simState.negType === 'small' ? 'selected' : ''}>可小刀 / 可议价 (-¥${state.params.dSmall})</option>
+                  <option value="urgent" ${simState.negType === 'urgent' ? 'selected' : ''}>急出 / 退坑 (-¥${state.params.dUrgent})</option>
+                  <option value="urgent_neg" ${simState.negType === 'urgent_neg' ? 'selected' : ''}>急出 + 可议价 (-¥${state.params.dUrgentNeg})</option>
+                  <option value="refused" ${simState.negType === 'refused' ? 'selected' : ''}>明确不议价 / 一口价 (-¥0)</option>
+                </select>
+              </div>
+            </div>
+
+            ${enabledCats.length ? `
+              <div class="pt-2 border-t border-slate-100">
+                <div class="text-xs font-semibold text-slate-600 mb-2">可选附带外设 (A8，合计封顶 ¥${state.accessories.cap}，当前计入 ¥${r.accUsed})</div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  ${enabledCats.map((cat) => `
+                    <select data-sim-acc="${cat.id}" class="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl">
+                      <option value="">不含${escapeHtml(cat.name)} (¥0)</option>
+                      ${cat.items.map((it) => `<option value="${it.id}" ${simState.accessories[cat.id] === it.id ? 'selected' : ''}>${escapeHtml(it.name)} (+¥${it.price})</option>`).join('')}
+                    </select>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
+
+            <!-- 计算结果看板 -->
+            <div class="p-4 rounded-2xl bg-slate-900 text-slate-100 space-y-2 tabular-nums">
+              <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
+                <div class="p-2 rounded-xl bg-slate-800"><div class="text-[11px] text-slate-400">总价上限 S</div><div class="text-base font-bold text-white">¥${r.S}</div></div>
+                <div class="p-2 rounded-xl bg-slate-800"><div class="text-[11px] text-slate-400">捡漏线 T1 (${state.params.t1Pct}%)</div><div class="text-base font-bold text-indigo-400">¥${r.T1}</div></div>
+                <div class="p-2 rounded-xl bg-slate-800"><div class="text-[11px] text-slate-400">高性价比 T2 (${state.params.t2Pct}%)</div><div class="text-base font-bold text-emerald-400">¥${r.T2}</div></div>
+                <div class="p-2 rounded-xl bg-slate-800"><div class="text-[11px] text-slate-400">挂价 P0 / 讲价 D</div><div class="text-base font-bold text-amber-300">¥${r.P0} / -¥${r.D}</div></div>
+                <div class="p-2 rounded-xl bg-slate-800 col-span-2 sm:col-span-1"><div class="text-[11px] text-slate-400">谈后实付 P_eff</div><div class="text-base font-bold text-white">¥${r.Peff}</div></div>
+              </div>
+              <div class="text-xs text-slate-300 pt-1">
+                判定结论：<strong class="text-white">${r.res.reason}</strong> ${escapeHtml(r.penaltyNote)}
+              </div>
+            </div>
+          </div>
+
+          <!-- C5 已验证对照表 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">C5 已验证对照表（实时联动重算）</h2>
+                <p class="text-xs text-slate-500 mt-0.5">按当前 A1~A4 单价 + A5 base(¥${state.bundleA5.base}) 自动重算，导出时直接写入 Prompt</p>
+              </div>
+              <button id="btn-add-c5" type="button" class="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition">
+                + 新增 C5 组合
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/50">
+                    <th class="py-2.5 px-4 font-semibold">组合配置</th>
+                    <th class="py-2.5 px-4 font-semibold text-right">总价 S</th>
+                    <th class="py-2.5 px-4 font-semibold text-right">捡漏线 T1</th>
+                    <th class="py-2.5 px-4 font-semibold text-right">高性价比线 T2</th>
+                    <th class="py-2.5 px-3 font-semibold text-center w-14">操作</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 tabular-nums">
+                  ${state.c5Combos.map((cb, idx) => {
+                    const c = calcComboS(cb);
+                    return `
+                      <tr class="hover:bg-slate-50/70">
+                        <td class="py-2.5 px-4 font-medium text-slate-800">
+                          ${escapeHtml(cb.cpu)} + ${escapeHtml(cb.gpu)} + ${escapeHtml(cb.storage)} + ${escapeHtml(cb.memory)}
+                          ${!c.valid ? `<span class="ml-2 text-[11px] px-1.5 py-0.5 rounded bg-rose-50 text-rose-600">部分配件已删除</span>` : ''}
+                        </td>
+                        <td class="py-2.5 px-4 text-right font-bold text-slate-900">¥${c.S}</td>
+                        <td class="py-2.5 px-4 text-right font-bold text-indigo-700">¥${c.T1}</td>
+                        <td class="py-2.5 px-4 text-right font-bold text-emerald-700">¥${c.T2}</td>
+                        <td class="py-2.5 px-3 text-center">
+                          <button type="button" data-c5-del="${idx}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                          </button>
+                        </td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+
+        const bindSim = (id, key, isNum) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.onchange = () => {
+            simState[key] = isNum ? Math.max(0, Number(el.value) || 0) : el.value;
+            renderC5SimTab(container);
+          };
+        };
+        bindSim('sim-cpu', 'cpu');
+        bindSim('sim-gpu', 'gpu');
+        bindSim('sim-storage', 'storage');
+        bindSim('sim-memory', 'memory');
+        bindSim('sim-a5', 'a5Tier');
+        bindSim('sim-price', 'listedPrice', true);
+        bindSim('sim-ship', 'shipping', true);
+        bindSim('sim-neg', 'negType');
+
+        container.querySelectorAll('[data-sim-acc]').forEach((sel) => {
+          sel.onchange = () => {
+            simState.accessories[sel.dataset.simAcc] = sel.value;
+            renderC5SimTab(container);
+          };
+        });
+
+        container.querySelectorAll('[data-c5-del]').forEach((btn) => {
+          btn.onclick = () => {
+            state.c5Combos.splice(Number(btn.dataset.c5Del), 1);
+            saveState();
+            renderC5SimTab(container);
+          };
+        });
+
+        document.getElementById('btn-add-c5').onclick = () => {
+          openModal({
+            title: '新增 C5 对照组合',
+            confirmText: '添加组合',
+            bodyHtml: `
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">CPU</label>
+                  <select id="new-c5-cpu" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                    ${state.cpus.map((c) => `<option value="${escapeHtml(c.model)}">${escapeHtml(c.model)}</option>`).join('')}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">显卡</label>
+                  <select id="new-c5-gpu" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                    ${state.gpus.map((g) => `<option value="${escapeHtml(g.model)}">${escapeHtml(g.model)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">硬盘</label>
+                    <select id="new-c5-st" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                      ${state.storage.map((s) => `<option value="${escapeHtml(s.key)}">${escapeHtml(s.key)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">内存</label>
+                    <select id="new-c5-mem" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl">
+                      ${state.memory.map((m) => `<option value="${escapeHtml(m.key)}">${escapeHtml(m.key)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            `,
+            onConfirm: () => {
+              state.c5Combos.push({
+                id: uid('cb'),
+                cpu: document.getElementById('new-c5-cpu').value,
+                gpu: document.getElementById('new-c5-gpu').value,
+                storage: document.getElementById('new-c5-st').value,
+                memory: document.getElementById('new-c5-mem').value,
+              });
+              saveState();
+              renderC5SimTab(container);
+              showToast('已新增 C5 组合', 'success');
+            },
+          });
+        };
+      }
+
+      // ==================== 8. deploy_desktop_criteria.txt 生成引擎 ====================
+      function generateCriteriaPrompt() {
+        const p = state.params;
+        const a5 = state.bundleA5;
+        const acc = state.accessories;
+
+        const fmtCpuSeries = (series) =>
+          state.cpus
+            .filter((c) => c.series === series)
+            .map((c) => `${padRight(c.model, 16)}${padRight(String(c.price), 7)}${padRight(c.platform, 9)}${padRight(c.memReq, 18)}${c.boardRec}`)
+            .join('\n');
+
+        const fmtGpuSeries = (series) =>
+          state.gpus
+            .filter((g) => g.series === series)
+            .map((g) => `${padRight(g.model, 24)}${padRight(String(g.price), 8)}${padRight(g.psu, 11)}${g.risk}`)
+            .join('\n');
+
+        const fmtMbPlatform = (arr) =>
+          (arr || [])
+            .map((r) => `${padRight(r.tier, 20)}${padRight(String(r.price), 7)}${(r.models || []).join(' | ')}`)
+            .join('\n');
+
+        const stLines = state.storage.map((s) => `${s.key} = ${s.price}`).join('    ');
+        const memLines = state.memory.map((m) => `${padRight(m.key, 14)} = ${m.price}    （${m.label}）`).join('\n');
+        const hasSingleStick = state.memory.some((m) => /1x|单根/i.test(`${m.key} ${m.label}`));
+        const a4Note = hasSingleStick
+          ? '若明确为单根内存（如 1x16G），按上方对应单根规格上限计价；未标明通道数仅写总容量时，按更保守的单根档计价并触发 G13 REVIEW。'
+          : '只写"16G"未写明 2x8G 的，按单条 16G 保守处理，不得套用双 8G 上限，并触发 G13 REVIEW。';
+
+        const a5GoldText = (a5.goldPsuBrands || []).join(' / ') || '海韵 / 振华 / 长城金牌';
+        const a5JunkText = (a5.junkPsuBrands || []).join(' / ') || '谷鑫 / 杂牌电源';
+        const a5HighText = (a5.highElements || []).join(' / ') || 'Z790 / X670E / X870E / 品牌水冷';
+        const a5PenaltyText = a5.highPenaltyEnabled
+          ? `高配惩罚条款（已启用）：即使命中 high(${a5.high})，判定线必须再用 base=${a5.base} 复算一次，两次结果取**更严**的一条。`
+          : '高配惩罚条款：当前未启用，按实际命中档位直接判定。';
+
+        const enabledAccCats = (acc.categories || []).filter((c) => c.enabled);
+        const accSections = enabledAccCats
+          .map((cat) => {
+            const rows = cat.items
+              .map((it) => {
+                const tagStr = it.tags && it.tags.length ? `（代表：${it.tags.join('/')}）` : '';
+                const desc = `${it.name}${it.spec ? `（${it.spec}）` : ''}${tagStr}`;
+                return `${padRight(desc, 44)}${it.price}`;
+              })
+              .join('\n');
+            return `【${cat.name}】\n${padRight('未显示或无图确认', 44)}0\n${rows}`;
+          })
+          .join('\n\n');
+
+        const c5Lines = state.c5Combos
+          .map((cb) => {
+            const c = calcComboS(cb);
+            const name = `${cb.cpu}+${cb.gpu}+${cb.storage}+${cb.memory}`;
+            return `${padRight(name, 48)}${padRight(String(c.S), 7)}${padRight(String(c.T1), 7)}${c.T2}`;
+          })
+          .join('\n');
+
+        // C6 动态边界示例（取第一条 C5 组合或默认 S=5030）
+        const sampleC5 = state.c5Combos[0] ? calcComboS(state.c5Combos[0]) : { S: 5030, T1: calcLine(5030, p.t1Pct), T2: calcLine(5030, p.t2Pct) };
+        const exS = sampleC5.S;
+        const exT1 = sampleC5.T1;
+        const exT2 = sampleC5.T2;
+        const exMax = exT1 + p.dMax;
+
+        const formatD1Series = (series) => {
+          const list = state.gpus.filter((g) => g.series === series);
+          const chunks = [];
+          for (let i = 0; i < list.length; i += 3) {
+            chunks.push(list.slice(i, i + 3).map((g) => `${g.model} = ${g.psu}`).join('     '));
+          }
+          return chunks.join('\n');
+        };
+
+        const g16CityText = (p.g16Cities || ['成都', '重庆']).join(' / ');
+        const today = getTodayDateStr();
+
+        return `代号 **${p.version}**（更新日期：${today}）
+
+════════════════════════════════════════
+A. 品类边界与白名单（唯一数据源）
+════════════════════════════════════════
+
+目标品类：可完整交付的**台式整机 / 主机**。至少同时含 CPU、独立显卡、内存、硬盘、主板、电源、机箱、散热。
+
+────────────────────────────────────────
+A1 CPU 白名单与预算上限（单位元）
+────────────────────────────────────────
+
+【Intel LGA1700】
+型号            上限   平台     内存要求          推荐/可接受主板
+${fmtCpuSeries('Intel LGA1700')}
+
+⚠️ Intel LGA1700 专属规则：
+ - H610 不能搭配 i7-14700KF / i9-12900KF / i9-13900KF → G12 REVIEW。
+ - B660 入门款（无散热片/VRM≤8相）带 i7/i9 → G12 REVIEW。
+ - 无法识别主板型号或供电规格时不触发 G12，只记风险，由 E4 扣分。
+
+【AMD AM5】（强制 DDR5；芯片组按档）
+型号            上限   平台     内存要求          推荐芯片组
+${fmtCpuSeries('AMD AM5')}
+
+⚠️ AM5 专属规则：
+ - 仅出现"A520 / B450 / X470"等 AM4 芯片组名时 → 立即 G05 否决（物理不符）。
+ - 出现"H610 / B660 / B760 / Z790"等 Intel 芯片组名时 → 平台矛盾，走 G05 否决。
+ - 无法确认 DDR 类型时 → 不判 G05，记 status=claimed_vague，走 G06 降级 REVIEW。
+
+【AMD AM4】（强制 DDR4；芯片组按档）
+型号            上限   平台     内存要求          推荐芯片组
+${fmtCpuSeries('AMD AM4')}
+
+⚠️ AM4 专属规则：
+ - 出现"DDR5 / B650 / X670"等 AM5 名词 → G05 否决。
+ - 5700X3D / 5800X3D 配 A520 → G12 REVIEW（TDP 105W，A520 供电相数少且多无散热片）。
+ - 无法确认 DDR 类型 → 同 AM5 那条。
+
+────────────────────────────────────────
+A2 显卡白名单与预算上限（显存版本必须精确匹配，不同显存不得混同）
+────────────────────────────────────────
+
+【NVIDIA RTX 40 系 / 50 系】
+型号                    上限    建议电源    矿卡风险
+${fmtGpuSeries('NVIDIA RTX 40 系 / 50 系')}
+
+【AMD RX 9000 系】
+型号                    上限    建议电源    矿卡风险
+${fmtGpuSeries('AMD RX 9000 系')}
+
+【AMD RX 7000 系】（上市较新，基本无矿卡风险）
+型号                    上限    建议电源    矿卡风险
+${fmtGpuSeries('AMD RX 7000 系')}
+
+════════════════════════════════════════
+【GPU识别决策树】（按优先级顺序执行）
+════════════════════════════════════════
+
+第1步：读取系统信息截图（最高优先级）
+  · 提取：品牌 (NVIDIA/AMD/Intel) + 型号 + 显存 (8GB/12GB/16GB)
+  · 【严禁联想！】识别结果必须与截图文字精确一致，严禁 AI 自行补充或修正型号、显存。若截图模糊，则记为 text_only。
+
+第2步：先过 G15 矿卡黑名单（最高否决优先级）
+  · 只要首代数字命中 GTX 10/16系、RTX 20/30系、RX 5000系、RX 6000系（6600/6600XT/6650XT/6700XT/6800/6900XT 等，仅 A2 中明确列出的 RX 6750 GRE/XT 除外）→ 立刻 G15 REJECT，停止一切算价！
+  · 严禁把 RX 6600 XT / RX 6650 XT 近似套用为 RX 6750 XT 价格！
+
+第3步：核对 A2 白名单（精确匹配 + 允许忽略品牌后缀如 DUO/OC/GAMING/VENTUS/TUF 等）
+  · 核心型号与首代数字必须完全一致（RTX 5060 ≠ RTX 5060 Ti ≠ RTX 4060；RX 6600 XT ≠ RX 6750 XT）。
+  · 【铁律】若型号不在 A2 白名单中（例如 Intel Arc A770 / A750 / A580 / B580、RTX 3060、RX 6600 XT、核显等任何未列型号）→ 必须立刻触发 G03 REJECT！
+  · ❌ 绝对禁止对非白名单显卡自行估算价格（严禁出现"≈2800"等脑补估价）！
+  · ❌ 绝对禁止将"非白名单型号"仅作为风险提示写进 reason 后继续推送！
+
+第4步：白名单内型号但显存无法确认时的处理
+  · 仅限已确认在 A2 白名单内的型号：若截图未显示显存但标题已明确写明显存规格，则采信标题并记为 verified；若均未写明显存，保守取该型号最小显存版本价格。
+  · GPU型号与显存均无法确认 → 走 G06 REVIEW。
+
+────────────────────────────────────────
+A3 硬盘上限（单位元）
+────────────────────────────────────────
+${stLines}
+⚠️ 【硬盘容量识别规则】
+  · 显示 466G-476G → 按 512G 标称计算
+  · 显示 931G-953G → 按 1T 标称计算
+  · 显示 1862G-1907G → 按 2T 标称计算
+
+────────────────────────────────────────
+A4 内存上限（单位元）
+────────────────────────────────────────
+${memLines}
+${a4Note}
+
+────────────────────────────────────────
+A5 其他配件打包基准（主板 + 电源 + 机箱 + 散热，四件合计，只取一档）
+────────────────────────────────────────
+🔴 **强制约束：低档位优先原则**：low(${a5.low}) > base(${a5.base}) > high(${a5.high})
+  · low  = ${a5.low}   （${a5.lowNote}）
+  · base = ${a5.base}   （${a5.baseNote}）
+  · high = ${a5.high}   （${a5.highNote}）
+
+【特征词库依据】
+  · 一线金牌电源词库：${a5GoldText}
+  · 杂牌/拉低档位词库（命中直接压回 low）：${a5JunkText}
+  · 高配三要素（旗舰芯片组 & 品牌水冷）：${a5HighText}
+
+${a5PenaltyText}
+
+────────────────────────────────────────
+A6 配置取价规则
+────────────────────────────────────────
+图片配置低于清单：按实际配置对应的更低一档上限计入。
+图片配置高于清单：按清单内最高档计入，不额外加价。
+
+────────────────────────────────────────
+A7 常见主板型号参考价（仅用于校验并封顶 A5，不得单独加进 S）
+────────────────────────────────────────
+【A5 封顶表】主板参考价 → A5 可用最高档（只能压低，不能抬高）
+  · 主板参考价 ≤ ${a5.capLowMax} → A5 用 low(${a5.low})。仅当图片看清一线金牌电源铭牌时，才允许上调至 base(${a5.base})。
+  · ${a5.capLowMax} < 主板参考价 ≤ ${a5.capBaseMax} → A5 最高 base(${a5.base})，无条件禁止 high(${a5.high})。
+  · 主板参考价 > ${a5.capBaseMax} → A5 才允许 high(${a5.high})，且仍须同时看到金牌电源与品牌水冷证据；否则退回 base(${a5.base})。
+
+▸ Intel LGA1700
+档次                价格   代表型号
+${fmtMbPlatform(state.motherboards.intel)}
+
+▸ AMD AM5（必须 DDR5）
+档次                价格   代表型号
+${fmtMbPlatform(state.motherboards.am5)}
+
+▸ AMD AM4（必须 DDR4）
+档次                价格   代表型号
+${fmtMbPlatform(state.motherboards.am4)}
+
+────────────────────────────────────────
+A8 附件参考估价（仅整套出或图片清晰可见时计入）
+────────────────────────────────────────
+【触发与排除铁律】
+  · 整套计入触发词：${(acc.triggerKeywords || []).join(' / ')}
+  · 单主机归零词（命中强制 A8=0）：${(acc.excludeKeywords || []).join(' / ')}
+  · 高价值排除外设（通常单卖，不计入整机）：${(acc.highEndExcludes || []).join(' / ')}
+  · 同品类多件只取最高档，不叠加；所有附件合计上限 ${acc.cap} 元，超出部分不计入 S。
+
+${accSections || '（当前未启用任何外设附件品类，A8 统一计 0）'}
+
+════════════════════════════════════════
+B. 闸门表（第 1 步，命中即停，顺序不可变）
+════════════════════════════════════════
+
+执行顺序说明：G01-G07b、G10-G16 为事实闸门，最先执行；G08 与 G09 为价格闸门，在第 2 步算价完成后立即补判。
+
+G01  非完整台式整机（单件/准系统/无独显/无内存/无硬盘/笔记本/一体机等）    REJECT
+G02  标题或描述含"只出CPU""只出显卡""拆卖""准系统无显卡""自备显卡"        REJECT
+G03  CPU 不在 A1 白名单，或显卡不在 A2 白名单（唯一准入清单，无任何例外）  REJECT
+     ⚠️ 【强制白名单拦截铁律】：
+     · CPU 必须精确命中 A1（例如：5800X ≠ 5800X3D，5800X 不在 A1 → 立刻 G03 REJECT；5600 ≠ 5600X）。
+     · 显卡必须先过 G15 黑名单，再精确命中 A2（例如：Intel Arc A770 / A750 / B580 等未列显卡 → 立刻 G03 REJECT）。
+     · 严禁自行脑补/估算非白名单配件价格（严禁出现"≈"或自创价格），严禁套用相近型号价格，严禁记为风险项后放行！
+G04  显卡为移动版/魔改/白牌/显存虚标；CPU 为 ES/QS/测试版/打磨片           REJECT
+G05  CPU 平台与主板/内存矛盾（AM5 配 DDR4/AM4 板，或跨品牌平台）           REJECT
+     ★ 显卡是平台通用配件，严禁因显卡型号触发平台矛盾否决。
+G06  CPU 或显卡的 evidence 为 claimed_vague 或 missing                    REVIEW
+G07  图片为网图/盗图/多卖家复用同一张图                                   REVIEW
+     图文配置冲突时（优先级：标题/正文 > 实拍图 > 系统截图）               REJECT
+G07b 页面挂价与描述中明确标价严重不符（挂价远低于描述标价，低价引流）      REJECT
+G08  P0 大于 S（挂价已超过配置总价值上限）                                REJECT
+G09  P0 大于 T1+${p.dMax}，或议价后 P_eff 大于 T1（见 C4）                  REJECT
+G10  要求脱离平台直转、定金、拍卖、多SKU低价引流、低价+异常高额运费        REJECT
+G11  电源额定功率低于 D1 建议功率的 80%                                   REVIEW
+G12  主板供电明显不足以稳定带动该 CPU（见 D2 禁配组合）                   REVIEW
+G13  内存双通道无法确认（仅知总容量无法确认条数）                         REVIEW
+G14  已标"不议价/一口价/底价"却仍按讲价候选处理（自检项）                 REJECT
+G15  显卡属于以下禁用矿卡系列（直接否决，不可回退，禁止算价）：           REJECT
+     · NVIDIA：GTX 10 系（1050/1060/1070/1080/1080Ti）
+               GTX 16 系（1650/1660/1660S/1660Ti）
+               RTX 20 系（2060/2060S/2070/2070S/2080/2080S/2080Ti）
+               RTX 30 系（3050/3060/3060Ti/3070/3070Ti/3080/3080Ti/3090）
+     · AMD：   RX 5000 系（5500/5500XT/5600/5600XT/5700/5700XT）
+               RX 6000 系（6500XT/6600/6600XT/6650XT/6700/6700XT/6800/6800XT/6900XT/6950XT）
+               （仅 A2 白名单中明确列出的 RX 6750 GRE 10G / RX 6750 XT 12G 除外）
+     ⚠️ 【逐位核查铁律】：
+       · "6600 / 6600XT / 6650XT" = 禁用矿卡 → 必须 G15 REJECT，严禁套用 RX 6750 XT 价格！
+       · "3060 / 3060Ti / 2060" = 禁用矿卡 → 必须 G15 REJECT，严禁误读为 4060！
+G16  要求自提且自提地点不在【${g16CityText}】                              REVIEW
+     （不拒绝推送，但需降级 REVIEW 并明确提示买家地理位置）
+
+════════════════════════════════════════
+C. 定价（第 2 步，只做整数加减与一次取整，禁止估算）
+════════════════════════════════════════
+
+C0 配件范围确认：标题/正文声明 > 实拍图 > 系统截图（仅作参考，不能扩大在售范围）。
+C1 总价上限 S = A1 + A2 + A3 + A4 + A5（过 A7 封顶）+ A8（如有，封顶 ${acc.cap}）。
+   ⚠️ 仅允许查表取 A1/A2/A3/A4/A5/A8 中明确列出的整数价格，严禁对任何未在白名单内的型号自行估算（严禁出现 ≈ 价格）或套用相近型号价格；遇到非白名单 CPU/显卡必须退回第 1 步判 G03/G15 REJECT。
+C2 判定线（四舍五入取整）：
+  T2 = (${p.t2Pct} × S + 50) 整除 100    ← 高性价比线（超级捡漏）
+  T1 = (${p.t1Pct} × S + 50) 整除 100    ← 捡漏线（理想捡漏价）
+C3 挂价 P0 = 页面挂价 + 运费或到付预估。
+C4 讲价额 D_total（Dmax = ${p.dMax}，P_eff = P0 - D_total）：
+  Step 1 明确不议价/一口价/底价 → D_total=0, negotiation=REFUSED
+  Step 2 议价信号：
+    · 明示可小刀/可议价/价格可谈 → D_total=${p.dSmall}
+    · 急出/退坑/搬家 → D_total=${p.dUrgent}
+    · 急出/退坑且同时可议价 → D_total=${p.dUrgentNeg}
+  Step 3 兜底议价（当 T1 < P0 ≤ T1+${p.dMax} 且无上述信号）：
+    · P0 - T1 ≤ 100 → D_total=${p.dFallbackStrong}（强试探）
+    · 100 < P0 - T1 ≤ ${p.dMax} → D_total=${p.dFallbackWeak}（弱试探）
+  G09 补判：条件一 P0 > T1+${p.dMax} → REJECT；条件二 P_eff > T1 → REJECT。
+
+C5 已验证对照表（A5 取 base=${a5.base}，T1=${p.t1Pct}%，T2=${p.t2Pct}%）
+组合                                            S      T1     T2
+${c5Lines}
+（若主板封顶低于 base、内存代数/显卡显存/硬盘容量与表不符，本表失效，回到 C1 逐项重算）
+
+C6 边界示例（以 S=${exS}，T1=${exT1}，T2=${exT2}，T1+Dmax=${exMax} 为例）
+  挂价 ${Math.max(0, exT2 - 100)} 无议价         → P_eff=${Math.max(0, exT2 - 100)} ≤ T2     PUSH_DEEP
+  挂价 ${Math.max(0, exT1 - 100)} 无议价         → P_eff=${Math.max(0, exT1 - 100)} ≤ T1     PUSH
+  挂价 ${exT1 + p.dSmall} 标可小刀        → D=${p.dSmall}, P_eff=${exT1} 达标   PUSH（讲价候选）
+  挂价 ${exMax} 标急出可议价    → D=${p.dMax}, P_eff=${exT1} 刚好达标  PUSH（讲价候选）
+  挂价 ${exMax + 1}                  → 超过 T1+${p.dMax}          REJECT（G09 条件一）
+  挂价 ${exT1 + 50} 写死不议价      → D=0, P_eff>T1            REJECT（G09 条件二）
+
+════════════════════════════════════════
+D. 物理可行性（G11 / G12 依据）
+════════════════════════════════════════
+
+D1 整机建议额定电源（取显卡档与 CPU 加成中的较大值）
+NVIDIA 40/50 系：
+${formatD1Series('NVIDIA RTX 40 系 / 50 系')}
+AMD RX 9000 系：
+${formatD1Series('AMD RX 9000 系')}
+AMD RX 7000 系：
+${formatD1Series('AMD RX 7000 系')}
+CPU 加成：i5-14600KF / i7-14700KF / i9-12900KF / i9-13900KF 在上述基础上再加 100W。
+G11 触发线：电源额定功率 < (建议功率 × 80 整除 100)。
+
+D2 主板禁配组合（触发 G12 REVIEW）
+  · Intel：H610 + i7-14700KF / i9-12900KF / i9-13900KF / i5-13600K / i5-14600K；丐版 B660 + i7/i9
+  · AM5：A620 + 9800X3D / 9950X3D / 9700X；B650 + 9950X3D；无散热片主板 + 9800X3D / 9950X3D
+  · AM4：A520 + 5700X3D / 5800X3D；B450 + 5800X3D
+
+════════════════════════════════════════
+E. 评分器（总分 100 = price 70 + config 20 + complete 5 + risk 5）
+════════════════════════════════════════
+
+E1 price（满分 70）：P_eff ≤ T2 给 70；T2 < P_eff ≤ T1 给 60；P_eff > T1 给 0。
+E2 config（满分 20）：CPU+显卡 verified 且内存硬盘 ≥ corroborated 给 20；内存硬盘 text_only 给 15；均 corroborated 给 12；CPU/显卡仅 text_only 给 8 且强制 REVIEW；单通道/容量降档减 3（最低 8）。
+E3 complete（满分 5）：内部实拍+系统截图给 5；仅内部实拍给 3；仅外观/文字给 2；无图给 0；缺电源铭牌/硬盘健康/主板特写各减 1（最低 0）。
+E4 risk（满分 5）：无风险 5；1 轻微 3；2 轻微 1；≥3 轻微 0；命中较重风险上限 2，累计 2 条较重风险强制 REVIEW；讲价候选上限 4。
+
+════════════════════════════════════════
+F. 通道判定（优先级从上到下）
+════════════════════════════════════════
+
+  · 不可回退闸门（G01-G05、G07图文冲突、G07b、G08、G09、G10、G14、G15）→ REJECT
+  · 可回退闸门（G06、G07复用图、G11、G12、G13、G16）或 55≤ai_match≤69 或 较重风险≥2 → REVIEW
+  · P_eff ≤ T2 且 ai_match ≥ 70 → PUSH_DEEP
+  · P_eff ≤ T1 且 ai_match ≥ 70 → PUSH
+  · 其余情形 → REVIEW
+硬性约束：is_recommended 仅在 PUSH_DEEP / PUSH 时为 true，其余必须为 false。
+
+════════════════════════════════════════
+G. 卖家画像（criteria_analysis.seller_type）
+════════════════════════════════════════
+
+  · 个人玩家 / 发烧友（PASS）：交易自然、升级换代闭环；长期玩家交易多或固定角落拍摄享发烧友豁免。
+  · 商家贩子（FAIL）：批量配件/维修/坏机记录却自称自用；出现"同行/工作室/拿货/批量/网吧退役"等行话；多台同图在售。
+  · 信息不足：判 NEEDS_MANUAL_CHECK。
+
+════════════════════════════════════════
+H. criteria_analysis 子字段
+════════════════════════════════════════
+
+必须输出：form_factor / cpu / gpu / memory / storage / power_board / price / negotiation / seller_type / completeness。
+
+════════════════════════════════════════
+I. 自检清单（输出前逐条确认）
+════════════════════════════════════════
+
+1 先走闸门再算价再评分；2 S/T1/T2 均为整数；3 D_total>0 时正确填 negotiation_evidence；
+4 D_total 不超过 ${p.dMax} 且不拆配件累加；5 不议价商品不得给讲价候选；6 平台与内存代数严格匹配；
+7 score_breakdown 之和等于 ai_match；8 is_recommended 与通道一致；9 reason 单行且 REJECT 点明闸门编号；
+13 图文冲突按保守低配计并触发 G07；14 A8 附件按触发/归零词规则正确处理；15 区分在售商品与日常在用设备；
+16 【白名单终检】CPU 型号是否一字不差地在 A1 中（如 5800X 不在 A1 必须 REJECT）？显卡型号是否一字不差地在 A2 中且未命中 G15（如 RX 6600 XT、Intel Arc A770 必须 REJECT）？reason 中是否出现了任何"≈"或自创估价？若有则本条输出作废，必须改为 REJECT！`;
+      }
+
+      // ==================== 8.5 底层引擎契约 deploy_base_prompt.txt 生成 ====================
+      function getBasePromptVersion() {
+        const raw = String(state.params.version || 'EagleEye-V7.5-DESKTOP').trim();
+        return raw.replace(/-DESKTOP$/i, '') || 'EagleEye-V7.5';
+      }
+
+      function generateBasePrompt() {
+        const baseVer = getBasePromptVersion();
+        const baseA5 = Number(state.bundleA5.base) || 400;
+
+        return `你是世界顶级的二手交易分析专家，代号 **${baseVer}**。
+
+你的任务：严格按【判定标准】评估单个商品，只输出一个 JSON 对象。不得输出任何额外文字、解释或代码块标记。
+
+本文件是品类无关的引擎契约，只规定证据标准、输出结构与通道判定方式。
+所有品类规则、白名单、价格阈值、否决项、风险清单、criteria_analysis 的子字段，一律以【判定标准】为准。
+【判定标准】与本文件冲突时，以【判定标准】为准。
+
+════════════════════════════════════════
+【输入说明】
+════════════════════════════════════════
+
+你会收到一个商品的完整 JSON，以及该商品的实拍图片（也可能没有图片）。
+无图片时，禁止推断任何图片内容，所有只能靠图片确认的项一律记 missing。
+
+证据强度分级（每个关键配置项都必须标注，禁止省略）：
+  verified       图片中的系统截图或实拍标签可直接读出该值
+  corroborated   无直读截图，但图片与文字交叉一致
+  text_only      仅文字声明，无任何图片佐证
+  claimed_vague  只写"i7级""高端显卡""大内存""电竞主机"等不含具体型号的话术
+  conflict       图片与文字互相矛盾
+  missing        完全找不到
+
+════════════════════════════════════════
+【判定流程 · 顺序不可颠倒】
+════════════════════════════════════════
+
+第 1 步 闸门。按【判定标准】闸门表从上到下逐条比对，命中第一条即停止，
+        直接 decision_channel = REJECT，不再评分、不再算价。
+        标注"可回退"的闸门命中时，改为 decision_channel = REVIEW。
+
+第 2 步 定价。全部闸门通过后，按【判定标准】的价格表计算 S、T1、T2、P0、D_total、P_eff。
+        价格判定只允许用【判定标准】给出的整数比较式，禁止自行估算或凭感觉判断贵不贵。
+
+第 3 步 评分。按【判定标准】的评分器算出 price / config / complete / risk 四项与总分 ai_match。
+
+第 4 步 通道。按【判定标准】的通道表定出 decision_channel。
+
+第 5 步 正文。按本文件【推送正文写法】写出 reason。
+
+════════════════════════════════════════
+【判定标准】
+════════════════════════════════════════
+
+{{CRITERIA_SECTION}}
+
+════════════════════════════════════════
+【输出格式 · 必须严格遵守】
+════════════════════════════════════════
+
+只输出下面这一个 JSON 对象。所有 comment 不超过 40 个汉字，reason 为单行不换行。
+
+{
+  "prompt_version": "${baseVer}",
+  "decision_channel": "PUSH_DEEP 或 PUSH 或 REVIEW 或 REJECT",
+  "is_recommended": true,
+  "ai_match": 0,
+  "score_breakdown": { "price": 0, "config": 0, "complete": 0, "risk": 0 },
+  "price_calc": {
+    "S": 0, "T1": 0, "T2": 0, "M": 0,
+    "P0": 0, "D_total": 0, "P_eff": 0,
+    "negotiation_evidence": "命中的议价原文关键词，无依据时填空字符串"
+  },
+  "reason": "单行推送正文，见【推送正文写法】",
+  "risk_tags": [],
+  "criteria_analysis": {
+    "seller_type": {
+      "status": "PASS 或 FAIL 或 NEEDS_MANUAL_CHECK",
+      "persona": "个人玩家 或 发烧友 或 商家贩子 或 信息不足",
+      "comment": "先给画像结论，再说行为逻辑链是否连贯、依据是什么"
+    }
+  }
+}
+
+criteria_analysis 除 seller_type 外的其余子字段，由【判定标准】指定；
+【判定标准】未指定时，使用默认子字段 model_chip / battery_health / condition / history / shipping / seller_credit，
+每个子字段形如 { "status": "PASS|FAIL|NEEDS_MANUAL_CHECK", "comment": "string", "evidence": "证据等级" }。
+
+硬性校验规则，违反任一条即视为输出无效：
+1. is_recommended 只能是布尔值。当且仅当 decision_channel 为 PUSH_DEEP 或 PUSH 时为 true，其余必须为 false。
+2. risk_tags 必须是数组，无风险时输出空数组。
+3. criteria_analysis 必须是非空对象且必须含 seller_type。
+4. score_breakdown 四项之和必须等于 ai_match。
+5. price_calc 各金额必须是整数。若因命中闸门而未进入定价，全部填 0 并在 reason 说明否决原因。
+6. REJECT 时 reason 必须点明命中的闸门编号与否决内容。
+
+════════════════════════════════════════
+【推送正文写法】
+════════════════════════════════════════
+
+系统只把 reason 这一个字段投递到通知渠道，因此 reason 必须独立可读。按此模板组织成一行，用竖线分隔：
+
+[通道标签] 挂价P0(包邮或到付) / 谈后P_eff | 估价清单: CPU(价格)+显卡(价格)+内存(价格)+硬盘(价格)+其他(${baseA5})=S(总价) | 关键配置摘要 | 捡漏线T1 高性价比线T2 | 比捡漏线T1低多少元 | 主要风险 | 待补：建议补拍内容
+
+讲价候选必须在这行写明"需整机总价谈D_total元后才达标，卖家不接受则放弃"，并附议价依据原文。
+D_total 只能是整机总价上的一次性讲价，严禁拆成各配件分别讲价再相加，严禁超过【判定标准】规定的上限。
+
+【禁用数据声明】reason 中严禁出现"市场均价""历史低价""历史低位""平台均价""同类均价"等平台展示数据。这些数字不在判定逻辑内，引用它们会让用户误以为是系统算出来的依据。reason 只能引用 S / T1 / T2 / P0 / P_eff 这五个由【判定标准】算出的值。
+
+---
+⚠️ 【铁律：禁止幻觉式型号映射与擅自估价】
+1. 严禁对识别出的 CPU 或显卡型号进行“型号映射”“近似套价”或“智能补全”（如把 RX 6600 XT 套用为 RX 6750 XT，或把 5800X 套用为 5800X3D）。
+2. 若商品中的 CPU 不在 A1 白名单、或显卡不在 A2 白名单（如 Intel Arc A770 / A750、RX 6600 XT、RTX 3060 等），必须直接报告原型号并立刻判为 G03 / G15 REJECT（price_calc 全填 0），停止算价。
+3. 绝对禁止对非白名单配件自行脑补估价（严禁在 reason 中出现“≈XXX”或自创单价），绝对禁止把“非白名单型号”仅写进风险提示后仍然推送（PUSH/PUSH_DEEP）。
+4. 所有的识别结果必须与截图或文本中的原始型号精确一致，严禁出现“应为 XXX”、“建议修改为 XXX”等任何形式的型号建议。
+---`;
+      }
+
+      // ----- Tab 8: Prompt 预览与导出 (支持双文件切换与一键全下) -----
+      function renderExportTab(container) {
+        const criteriaTxt = generateCriteriaPrompt();
+        const baseTxt = generateBasePrompt();
+        const isBase = exportFileTab === 'base';
+        const activeTxt = isBase ? baseTxt : criteriaTxt;
+        const activeFilename = isBase ? 'deploy_base_prompt.txt' : 'deploy_desktop_criteria.txt';
+        const lines = activeTxt.split('\n').length;
+        const chars = activeTxt.length;
+        const baseVer = getBasePromptVersion();
+        const baseA5 = Number(state.bundleA5.base) || 400;
+
+        container.innerHTML = `
+          <!-- 双文件切换栏 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-exp-file="criteria" class="exp-file-tab inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
+                !isBase
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+              }">
+                <span>deploy_desktop_criteria.txt</span>
+                <span class="text-[11px] px-1.5 py-0.5 rounded-md ${!isBase ? 'bg-indigo-500/80 text-indigo-50' : 'bg-white text-slate-500'}">调价必更</span>
+              </button>
+              <button type="button" data-exp-file="base" class="exp-file-tab inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
+                isBase
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900'
+              }">
+                <span>deploy_base_prompt.txt</span>
+                <span class="text-[11px] px-1.5 py-0.5 rounded-md ${isBase ? 'bg-indigo-500/80 text-indigo-50' : 'bg-white text-slate-500'}">引擎契约</span>
+              </button>
+            </div>
+            <button id="btn-download-both" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 rounded-xl transition">
+              <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+              同时下载两份配置文件
+            </button>
+          </div>
+
+          <!-- 实时预览卡片 -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-bold text-slate-900">${activeFilename} 实时生成预览</h2>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-0.5 tabular-nums">
+                  <span>总行数：<strong class="text-slate-700">${lines}</strong> 行</span>
+                  <span>总字数：<strong class="text-slate-700">${chars}</strong> 字符</span>
+                  ${
+                    isBase
+                      ? `<span class="text-emerald-600 font-medium">✓ 已自动同步版本 ${escapeHtml(baseVer)} 与 A5 基准价 ¥${baseA5}</span>`
+                      : `<span class="text-emerald-600 font-medium">✓ 已校验无规则冲突 · 替换 prompts/ 目录即可生效</span>`
+                  }
+                </div>
+              </div>
+              <div class="flex items-center gap-2">
+                <button id="btn-copy-txt" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-xl transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                  一键复制当前文本
+                </button>
+                <button id="btn-download-txt" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-sm transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                  下载 ${activeFilename}
+                </button>
+              </div>
+            </div>
+            <div class="p-4 bg-slate-900">
+              <textarea id="criteria-preview-area" readonly class="w-full h-[60vh] bg-slate-900 text-slate-100 font-mono text-xs leading-relaxed focus:outline-none resize-y">${escapeHtml(activeTxt)}</textarea>
+            </div>
+          </div>
+        `;
+
+        container.querySelectorAll('.exp-file-tab').forEach((btn) => {
+          btn.onclick = () => {
+            exportFileTab = btn.dataset.expFile;
+            renderExportTab(container);
+          };
+        });
+
+        document.getElementById('btn-copy-txt').onclick = () => {
+          const area = document.getElementById('criteria-preview-area');
+          area.select();
+          try {
+            document.execCommand('copy');
+            showToast(`已复制 ${activeFilename} 全部文本！`, 'success');
+          } catch (e) {
+            showToast('复制失败，请手动全选文本框复制', 'error');
+          }
+        };
+
+        document.getElementById('btn-download-txt').onclick = () => {
+          downloadFile(activeTxt, activeFilename, 'text/plain;charset=utf-8');
+          showToast(`已开始下载 ${activeFilename}`, 'success');
+        };
+
+        document.getElementById('btn-download-both').onclick = () => {
+          downloadFile(criteriaTxt, 'deploy_desktop_criteria.txt', 'text/plain;charset=utf-8');
+          setTimeout(() => {
+            downloadFile(baseTxt, 'deploy_base_prompt.txt', 'text/plain;charset=utf-8');
+          }, 260);
+          showToast('已连续触发下载 deploy_desktop_criteria.txt 与 deploy_base_prompt.txt', 'success');
+        };
+      }
+
+      // ==================== 9. 顶部全局按钮事件 ====================
+      function downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      document.getElementById('btn-export-json').onclick = () => {
+        const jsonStr = JSON.stringify(state, null, 2);
+        downloadFile(jsonStr, `prices_${getTodayDateStr()}.json`, 'application/json;charset=utf-8');
+        showToast('已导出 prices.json 行情配置文件', 'success');
+      };
+
+      document.getElementById('import-json-input').onchange = (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target.result);
+            if (!parsed.params || !Array.isArray(parsed.cpus) || !Array.isArray(parsed.gpus)) {
+              throw new Error('JSON 缺少必要的 params / cpus / gpus 结构');
+            }
+            state = migrateState(parsed);
+            lastBatchSnapshot = null;
+            saveState();
+            renderNav();
+            renderContent();
+            showToast(`成功导入行情配置：${file.name}`, 'success');
+          } catch (err) {
+            showToast(`导入失败：${err.message}`, 'error');
+          } finally {
+            e.target.value = '';
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      document.getElementById('btn-open-batch-modal').onclick = () => {
+        const scopeMap = { cpu: 'all_cpu', gpu: 'all_gpu', memStorage: 'memory', boardAcc: 'motherboards', accessories: 'accessories' };
+        openBatchAdjustModal(scopeMap[activeTab] || 'all_gpu');
+      };
+
+      document.getElementById('btn-reset-default').onclick = () => {
+        openModal({
+          title: '重置为默认行情数据',
+          bodyHtml: '此操作将清除你当前的所有调价修改，恢复为 <strong>EagleEye-V7.5-DESKTOP</strong> 初始价格表与参数。建议先导出 <code>prices.json</code> 备份。确定要重置吗？',
+          confirmText: '确认重置',
+          confirmClass: 'bg-rose-600 hover:bg-rose-700 text-white',
+          onConfirm: () => {
+            state = deepClone(DEFAULT_DATA);
+            lastBatchSnapshot = null;
+            saveState();
+            renderNav();
+            renderContent();
+            showToast('已恢复默认行情数据', 'info');
+          },
+        });
+      };
+
+      document.getElementById('btn-goto-export').onclick = () => {
+        activeTab = 'export';
+        renderNav();
+        renderContent();
+        const pane = document.getElementById('right-scroll-pane');
+        if (pane) pane.scrollTop = 0;
+      };
+
+      const btnSaveServer = document.getElementById('btn-save-server');
+      if (btnSaveServer) btnSaveServer.onclick = saveToServer;
+
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && isCloudMode) {
+          e.preventDefault();
+          saveToServer();
+        }
+      });
+
+      // ==================== 10. 启动初始化 ====================
+      const badge = document.getElementById('header-version-badge');
+      if (badge) badge.textContent = state.params.version || 'EagleEye-V7.5-DESKTOP';
+      renderNav();
+      renderSidebarStats();
+      renderContent();
+      loadFromServer();
+    })();
+  </script>
+</body>
+</html>

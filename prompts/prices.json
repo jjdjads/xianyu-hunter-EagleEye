@@ -1,0 +1,1068 @@
+{
+  "params": {
+    "version": "EagleEye-V7.5-DESKTOP",
+    "t2Pct": 90,
+    "t1Pct": 94,
+    "dMax": 400,
+    "dSmall": 200,
+    "dUrgent": 300,
+    "dUrgentNeg": 400,
+    "dFallbackStrong": 100,
+    "dFallbackWeak": 50,
+    "g16Cities": [
+      "成都",
+      "重庆"
+    ]
+  },
+  "cpus": [
+    {
+      "id": "c1",
+      "series": "Intel LGA1700",
+      "model": "i5-12400KF",
+      "price": 550,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "H610 / B660(D4版) / B760(D4或D5)"
+    },
+    {
+      "id": "c2",
+      "series": "Intel LGA1700",
+      "model": "i5-13400KF",
+      "price": 600,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "H610 / B660(D4版) / B760(D4或D5)"
+    },
+    {
+      "id": "c3",
+      "series": "Intel LGA1700",
+      "model": "i5-14400F",
+      "price": 700,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "H610 / B660(D4版) / B760(D4或D5)"
+    },
+    {
+      "id": "c4",
+      "series": "Intel LGA1700",
+      "model": "i5-13490F",
+      "price": 650,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "H610 / B660(D4版) / B760(D4或D5)"
+    },
+    {
+      "id": "c5",
+      "series": "Intel LGA1700",
+      "model": "i5-14490F",
+      "price": 700,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "H610 / B660(D4版) / B760(D4或D5)"
+    },
+    {
+      "id": "c6",
+      "series": "Intel LGA1700",
+      "model": "i5-12600KF",
+      "price": 700,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B660(B-D4) / B760(D4 或 D5)"
+    },
+    {
+      "id": "c7",
+      "series": "Intel LGA1700",
+      "model": "i5-13600K",
+      "price": 900,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B660 / B760（D5 版更佳）"
+    },
+    {
+      "id": "c8",
+      "series": "Intel LGA1700",
+      "model": "i5-13600KF",
+      "price": 800,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B660 / B760（D5 版更佳）"
+    },
+    {
+      "id": "c9",
+      "series": "Intel LGA1700",
+      "model": "i5-14600K",
+      "price": 1100,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B760(Z690) D5 版优先"
+    },
+    {
+      "id": "c10",
+      "series": "Intel LGA1700",
+      "model": "i5-14600KF",
+      "price": 1050,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B760(Z690) D5 版优先"
+    },
+    {
+      "id": "c11",
+      "series": "Intel LGA1700",
+      "model": "i7-14700KF",
+      "price": 1550,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "B760(Z690) D5 版 + 供电 ≥10 相"
+    },
+    {
+      "id": "c12",
+      "series": "Intel LGA1700",
+      "model": "i9-12900K",
+      "price": 1650,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "Z690 / Z790 D5，供电 ≥12 相"
+    },
+    {
+      "id": "c13",
+      "series": "Intel LGA1700",
+      "model": "i9-12900KF",
+      "price": 1650,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "Z690 / Z790 D5，供电 ≥12 相"
+    },
+    {
+      "id": "c14",
+      "series": "Intel LGA1700",
+      "model": "i9-13900KF",
+      "price": 1950,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "Z690 / Z790 D5，供电 ≥14 相"
+    },
+    {
+      "id": "c15",
+      "series": "AMD AM5",
+      "model": "7800X3D",
+      "price": 1400,
+      "platform": "AM5",
+      "memReq": "必须 DDR5",
+      "boardRec": "B650 / B650E / X670 / X870"
+    },
+    {
+      "id": "c16",
+      "series": "AMD AM5",
+      "model": "9600X",
+      "price": 730,
+      "platform": "AM5",
+      "memReq": "必须 DDR5",
+      "boardRec": "B650 / X670 / X870"
+    },
+    {
+      "id": "c17",
+      "series": "AMD AM5",
+      "model": "9700X",
+      "price": 1050,
+      "platform": "AM5",
+      "memReq": "必须 DDR5",
+      "boardRec": "B650 / X670 / X870"
+    },
+    {
+      "id": "c18",
+      "series": "AMD AM5",
+      "model": "9800X3D",
+      "price": 2130,
+      "platform": "AM5",
+      "memReq": "必须 DDR5",
+      "boardRec": "B650E / X670E / X870E（PCIe 5.0 给显卡）"
+    },
+    {
+      "id": "c19",
+      "series": "AMD AM5",
+      "model": "9950X3D",
+      "price": 3450,
+      "platform": "AM5",
+      "memReq": "必须 DDR5",
+      "boardRec": "X670E / X870E，供电 ≥14 相"
+    },
+    {
+      "id": "c20",
+      "series": "AMD AM4",
+      "model": "5600",
+      "price": 550,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "A520 / B450 / B550"
+    },
+    {
+      "id": "c21",
+      "series": "AMD AM4",
+      "model": "5600X",
+      "price": 600,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "B450 / B550"
+    },
+    {
+      "id": "c22",
+      "series": "AMD AM4",
+      "model": "5600XT",
+      "price": 630,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "B450 / B550"
+    },
+    {
+      "id": "c23",
+      "series": "AMD AM4",
+      "model": "5700X",
+      "price": 750,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "B450 / B550"
+    },
+    {
+      "id": "c24",
+      "series": "AMD AM4",
+      "model": "5700X3D",
+      "price": 1100,
+      "platform": "AM4",
+      "memReq": "必须 DDR4（已停产）",
+      "boardRec": "B550（A520 供电存疑，标 REVIEW）"
+    },
+    {
+      "id": "c25",
+      "series": "AMD AM4",
+      "model": "5800X3D",
+      "price": 1250,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "B550（同上）"
+    },
+    {
+      "id": "c_mwspcts1_8f4w",
+      "series": "Intel LGA1700",
+      "model": "i5-12400f",
+      "price": 500,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "主流对应芯片组"
+    },
+    {
+      "id": "c_mwspfwcs_5rsn",
+      "series": "AMD AM4",
+      "model": "5500X3D",
+      "price": 1150,
+      "platform": "AM4",
+      "memReq": "必须 DDR4",
+      "boardRec": "B550"
+    },
+    {
+      "id": "c_mwsphiyu_kuqd",
+      "series": "Intel LGA1700",
+      "model": "i5-13400f",
+      "price": 580,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "主流对应芯片组"
+    },
+    {
+      "id": "c_mwu53ikt_rwg1",
+      "series": "Intel LGA1700",
+      "model": "i7-14700F",
+      "price": 1600,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "主流对应芯片组"
+    },
+    {
+      "id": "c_mwx0nmrq_xr08",
+      "series": "Intel LGA1700",
+      "model": "i7-13700KF",
+      "price": 1250,
+      "platform": "LGA1700",
+      "memReq": "DDR4 或 DDR5",
+      "boardRec": "微星B760M迫击炮 / 技嘉B760M小雕 / 华硕TUF B760M重炮手/微星B760M迫击炮 / 技嘉B760M小雕 / 华硕TUF B760M重炮手"
+    }
+  ],
+  "gpus": [
+    {
+      "id": "g1",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4060",
+      "price": 2250,
+      "psu": "450W",
+      "risk": "无（新架构）"
+    },
+    {
+      "id": "g2",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4060 Ti",
+      "price": 2450,
+      "psu": "500W",
+      "risk": "无"
+    },
+    {
+      "id": "g3",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4060 Ti 16G",
+      "price": 3550,
+      "psu": "500W",
+      "risk": "无"
+    },
+    {
+      "id": "g4",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 5060",
+      "price": 2650,
+      "psu": "550W",
+      "risk": "无（上市不足半年）"
+    },
+    {
+      "id": "g5",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 5060 Ti 8G",
+      "price": 3250,
+      "psu": "600W",
+      "risk": "无"
+    },
+    {
+      "id": "g6",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 5060 Ti 16G",
+      "price": 4250,
+      "psu": "650W",
+      "risk": "无"
+    },
+    {
+      "id": "g7",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4070 12G",
+      "price": 3850,
+      "psu": "550W",
+      "risk": "无"
+    },
+    {
+      "id": "g8",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4070 SUPER 12G",
+      "price": 4500,
+      "psu": "600W",
+      "risk": "无"
+    },
+    {
+      "id": "g9",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 4070 Ti 12G",
+      "price": 4700,
+      "psu": "600W",
+      "risk": "无"
+    },
+    {
+      "id": "g10",
+      "series": "NVIDIA RTX 40 系 / 50 系",
+      "model": "RTX 5070 12G",
+      "price": 5800,
+      "psu": "600W",
+      "risk": "无（2025 年末新品，性能接近 4070 Super）"
+    },
+    {
+      "id": "g11",
+      "series": "AMD RX 9000 系",
+      "model": "RX 9060 XT 8G",
+      "price": 2550,
+      "psu": "550W",
+      "risk": "无（2025 年中上市）"
+    },
+    {
+      "id": "g12",
+      "series": "AMD RX 9000 系",
+      "model": "RX 9060 XT 16G",
+      "price": 3750,
+      "psu": "550W",
+      "risk": "无"
+    },
+    {
+      "id": "g13",
+      "series": "AMD RX 9000 系",
+      "model": "RX 9070 GRE 12G",
+      "price": 3850,
+      "psu": "550W",
+      "risk": "无"
+    },
+    {
+      "id": "g14",
+      "series": "AMD RX 9000 系",
+      "model": "RX 9070 XT 16G",
+      "price": 5350,
+      "psu": "600W",
+      "risk": "无"
+    },
+    {
+      "id": "g15",
+      "series": "AMD RX 7000 系",
+      "model": "RX 7700 XT 12G",
+      "price": 2800,
+      "psu": "550W",
+      "risk": "低（新架构）"
+    },
+    {
+      "id": "g16",
+      "series": "AMD RX 7000 系",
+      "model": "RX 7800 XT 16G",
+      "price": 3300,
+      "psu": "600W",
+      "risk": "低"
+    },
+    {
+      "id": "g17",
+      "series": "AMD RX 7000 系",
+      "model": "RX 7900 GRE 16G",
+      "price": 3800,
+      "psu": "650W",
+      "risk": "低"
+    },
+    {
+      "id": "g18",
+      "series": "AMD RX 7000 系",
+      "model": "RX 7900 XT 20G",
+      "price": 5200,
+      "psu": "700W",
+      "risk": "低"
+    },
+    {
+      "id": "g19",
+      "series": "AMD RX 7000 系",
+      "model": "RX 7900 XTX 24G",
+      "price": 7000,
+      "psu": "850W",
+      "risk": "低"
+    },
+    {
+      "id": "g20",
+      "series": "AMD RX 7000 系",
+      "model": "RX 6750 GRE 10G",
+      "price": 1600,
+      "psu": "500W",
+      "risk": "低（2023 年，矿卡风险低）"
+    },
+    {
+      "id": "g21",
+      "series": "AMD RX 7000 系",
+      "model": "RX 6750 XT 12G",
+      "price": 1800,
+      "psu": "550W",
+      "risk": "低（2023 年，矿卡风险低）"
+    },
+    {
+      "id": "g_mwspk2pz_lmo9",
+      "series": "AMD RX 7000 系",
+      "model": "rx7650GRE 8G",
+      "price": 1650,
+      "psu": "600W",
+      "risk": "无"
+    }
+  ],
+  "storage": [
+    {
+      "key": "512G",
+      "label": "512G SSD (系统显示 466G-476G)",
+      "price": 280
+    },
+    {
+      "key": "1T",
+      "label": "1T SSD (系统显示 931G-953G)",
+      "price": 580
+    },
+    {
+      "key": "2T",
+      "label": "2T SSD (系统显示 1862G-1907G)",
+      "price": 1050
+    },
+    {
+      "key": "256G",
+      "label": "256G SSD",
+      "price": 150
+    }
+  ],
+  "memory": [
+    {
+      "key": "DDR4 2x8G",
+      "label": "DDR4 2x8G (双通道 16G)",
+      "price": 450
+    },
+    {
+      "key": "DDR4 2x16G",
+      "label": "DDR4 2x16G (双通道 32G)",
+      "price": 900
+    },
+    {
+      "key": "DDR5 2x8G",
+      "label": "DDR5 2x8G (双通道 16G)",
+      "price": 1200
+    },
+    {
+      "key": "DDR5 2x16G",
+      "label": "DDR5 2x16G (双通道 32G)",
+      "price": 2200
+    },
+    {
+      "key": "DDR4 1x16G",
+      "label": "DDR4 1x16G (单根 16G)",
+      "price": 420
+    },
+    {
+      "key": "DDR5 1x16G",
+      "label": "DDR5 1x16G (单根 16G)",
+      "price": 1150
+    }
+  ],
+  "bundleA5": {
+    "low": 200,
+    "base": 400,
+    "high": 750,
+    "lowNote": "入门板(130~180) + 杂牌/无标电源 + 普通机箱风冷",
+    "baseNote": "主流B板(200~300) + 常规品牌电源 + 机箱散热",
+    "highNote": "旗舰Z/X板(400+) + 一线金牌电源 + 品牌水冷/海景房",
+    "capLowMax": 200,
+    "capBaseMax": 400,
+    "highPenaltyEnabled": true,
+    "goldPsuBrands": [
+      "海韵",
+      "振华",
+      "长城金牌",
+      "航嘉MVP",
+      "鑫谷昆仑",
+      "安钛克",
+      "微星金牌",
+      "华硕雷神"
+    ],
+    "junkPsuBrands": [
+      "谷鑫",
+      "杂牌电源",
+      "无牌/虚标电源",
+      "白牌电源"
+    ],
+    "highElements": [
+      "Z790",
+      "X670E",
+      "X870E",
+      "360水冷",
+      "利民水冷",
+      "瓦尔基里",
+      "恩杰水冷",
+      "华硕龙神/飞龙"
+    ]
+  },
+  "motherboards": {
+    "intel": [
+      {
+        "tier": "低档(H610)",
+        "price": 150,
+        "models": [
+          "华硕 PRIME H610M-K",
+          "技嘉 H610M H",
+          "微星 PRO H610M-E"
+        ]
+      },
+      {
+        "tier": "低档(H610)",
+        "price": 150,
+        "models": [
+          "铭瑄 MS-终结者 H610M",
+          "七彩虹 战斧 H610M-F PLUS",
+          "华擎 H610M-HVS"
+        ]
+      },
+      {
+        "tier": "低档(H610)",
+        "price": 150,
+        "models": [
+          "映泰 H610MH Ver.1.x",
+          "昂达 H610T 青春版"
+        ]
+      },
+      {
+        "tier": "中档(B660/B760 D4)",
+        "price": 250,
+        "models": [
+          "华硕 TUF B760M-PLUS D4",
+          "技嘉 B760M AORUS ELITE D4"
+        ]
+      },
+      {
+        "tier": "中档(B660/B760 D4)",
+        "price": 230,
+        "models": [
+          "微星 MAG B760M MORTAR WIFI(D4)",
+          "铭瑄 B760M 终结者"
+        ]
+      },
+      {
+        "tier": "中档(B660/B760 D4)",
+        "price": 220,
+        "models": [
+          "七彩虹 B760M ULTRA D4",
+          "华擎 B660M HDV/M.2"
+        ]
+      },
+      {
+        "tier": "中档(B660/B760 D4)",
+        "price": 200,
+        "models": [
+          "映泰 B760MG",
+          "昂达 B760T"
+        ]
+      },
+      {
+        "tier": "中档(B760 D5)",
+        "price": 300,
+        "models": [
+          "华硕 TUF B760M-PLUS WIFI D5"
+        ]
+      },
+      {
+        "tier": "中档(B760 D5)",
+        "price": 280,
+        "models": [
+          "技嘉 B760M AORUS ELITE AX(D5)",
+          "微星 MAG B760 TOMAHAWK WIFI(D5)"
+        ]
+      },
+      {
+        "tier": "中档(B760 D5)",
+        "price": 270,
+        "models": [
+          "铭瑄 B760M 挑战者 D5",
+          "七彩虹 B760M ULTRA D5"
+        ]
+      },
+      {
+        "tier": "中档(B760 D5)",
+        "price": 250,
+        "models": [
+          "华擎 B760 Steel Legend D5",
+          "映泰 B760MG Pro WiFi D5"
+        ]
+      },
+      {
+        "tier": "高档(Z690/Z790)",
+        "price": 450,
+        "models": [
+          "华硕 ROG STRIX Z790-A",
+          "华硕 TUF Z790-PLUS"
+        ]
+      },
+      {
+        "tier": "高档(Z690/Z790)",
+        "price": 400,
+        "models": [
+          "技嘉 Z790 AORUS ELITE AX",
+          "微星 MPG Z790 CARBON WIFI"
+        ]
+      },
+      {
+        "tier": "高档(Z690/Z790)",
+        "price": 360,
+        "models": [
+          "铭瑄 Z790 终结者",
+          "华擎 Z790 Taichi"
+        ]
+      },
+      {
+        "tier": "旗舰级",
+        "price": 600,
+        "models": [
+          "华硕 ROG STRIX Z790-E",
+          "华硕 ROG Z790 HERO"
+        ]
+      },
+      {
+        "tier": "旗舰级",
+        "price": 550,
+        "models": [
+          "技嘉 Z790 AORUS XTREME",
+          "微星 MEG Z790 ACE"
+        ]
+      },
+      {
+        "tier": "旗舰级",
+        "price": 500,
+        "models": [
+          "华擎 Z790 Providence"
+        ]
+      }
+    ],
+    "am5": [
+      {
+        "tier": "中档(B650/B650E)",
+        "price": 300,
+        "models": [
+          "华硕 TUF GAMING B650M-PLUS WIFI"
+        ]
+      },
+      {
+        "tier": "中档(B650/B650E)",
+        "price": 280,
+        "models": [
+          "技嘉 B650M AORUS ELITE AX",
+          "微星 MAG B650M MORTAR WIFI"
+        ]
+      },
+      {
+        "tier": "中档(B650/B650E)",
+        "price": 270,
+        "models": [
+          "铭瑄 B650M 终结者",
+          "七彩虹 B650M ULTRA D5"
+        ]
+      },
+      {
+        "tier": "中档(B650/B650E)",
+        "price": 250,
+        "models": [
+          "华擎 B650M Steel Legend",
+          "影驰 B650M STAR"
+        ]
+      },
+      {
+        "tier": "中档(B650/B650E)",
+        "price": 240,
+        "models": [
+          "映泰 B650MG Pro WiFi",
+          "昂达 B650T"
+        ]
+      },
+      {
+        "tier": "高档(X670/X670E)",
+        "price": 420,
+        "models": [
+          "华硕 ROG STRIX X670E-E"
+        ]
+      },
+      {
+        "tier": "高档(X670/X670E)",
+        "price": 390,
+        "models": [
+          "技嘉 X670 AORUS ELITE AX",
+          "微星 MPG X670E CARBON WIFI"
+        ]
+      },
+      {
+        "tier": "高档(X670/X670E)",
+        "price": 370,
+        "models": [
+          "铭瑄 X670 终结者",
+          "七彩虹 X670M ULTRA D5"
+        ]
+      },
+      {
+        "tier": "高档(X670/X670E)",
+        "price": 350,
+        "models": [
+          "华擎 X670E Taichi",
+          "影驰 X670E"
+        ]
+      },
+      {
+        "tier": "旗舰级(X870E)",
+        "price": 550,
+        "models": [
+          "华硕 ROG STRIX X870E-E",
+          "华硕 ROG STRIX B850-A GAMING"
+        ]
+      },
+      {
+        "tier": "旗舰级(X870E)",
+        "price": 500,
+        "models": [
+          "技嘉 X870E AORUS MASTER",
+          "微星 MAG X870E TOMAHAWK WIFI"
+        ]
+      },
+      {
+        "tier": "旗舰级(X870E)",
+        "price": 480,
+        "models": [
+          "铭瑄 X870 终结者",
+          "华擎 X870E Taichi"
+        ]
+      },
+      {
+        "tier": "特殊(B850M新品)",
+        "price": 380,
+        "models": [
+          "华硕 TUF B850M-PLUS WIFI"
+        ]
+      },
+      {
+        "tier": "特殊(B850M新品)",
+        "price": 350,
+        "models": [
+          "微星 B850M MORTAR",
+          "技嘉 B850M AORUS ELITE"
+        ]
+      }
+    ],
+    "am4": [
+      {
+        "tier": "低档(A520)",
+        "price": 130,
+        "models": [
+          "华硕 PRIME A520M-K",
+          "技嘉 A520M H"
+        ]
+      },
+      {
+        "tier": "低档(A520)",
+        "price": 120,
+        "models": [
+          "微星 PRO A520M-A",
+          "铭瑄 MS-终结者 A520M"
+        ]
+      },
+      {
+        "tier": "中档(B450/B550)",
+        "price": 200,
+        "models": [
+          "华硕 PRIME B550M-A",
+          "技嘉 B550M AORUS ELITE"
+        ]
+      },
+      {
+        "tier": "中档(B450/B550)",
+        "price": 180,
+        "models": [
+          "微星 MAG B550M MORTAR",
+          "铭瑄 B550M 终结者"
+        ]
+      },
+      {
+        "tier": "中档(B450/B550)",
+        "price": 170,
+        "models": [
+          "七彩虹 B550M ULTRA D4",
+          "华擎 B550M Steel Legend"
+        ]
+      },
+      {
+        "tier": "中档(B450/B550)",
+        "price": 160,
+        "models": [
+          "映泰 B550MG",
+          "昂达 B550T"
+        ]
+      },
+      {
+        "tier": "高档(X570)",
+        "price": 350,
+        "models": [
+          "华硕 ROG STRIX X570-E",
+          "技嘉 X570 AORUS ELITE"
+        ]
+      },
+      {
+        "tier": "高档(X570)",
+        "price": 330,
+        "models": [
+          "微星 MEG X570 ACE",
+          "铭瑄 X570 终结者"
+        ]
+      },
+      {
+        "tier": "高档(X570)",
+        "price": 310,
+        "models": [
+          "华擎 X570 Taichi"
+        ]
+      }
+    ]
+  },
+  "accessories": {
+    "cap": 600,
+    "triggerKeywords": [
+      "整套出",
+      "含显示器",
+      "带键鼠",
+      "配件一起送"
+    ],
+    "excludeKeywords": [
+      "单主机",
+      "不含显示器"
+    ],
+    "highEndExcludes": [
+      "OLED显示器",
+      "客制化键盘",
+      "高端旗舰外设"
+    ],
+    "categories": [
+      {
+        "id": "monitor",
+        "name": "显示器",
+        "enabled": true,
+        "items": [
+          {
+            "id": "m1",
+            "name": "普通办公屏",
+            "spec": "22-24寸 / 1080P / 60Hz",
+            "price": 50,
+            "tags": []
+          },
+          {
+            "id": "m2",
+            "name": "入门电竞屏",
+            "spec": "24-27寸 / 144Hz / 杂牌",
+            "price": 140,
+            "tags": []
+          },
+          {
+            "id": "m3",
+            "name": "品牌电竞屏",
+            "spec": "24-27寸 / 144Hz+",
+            "price": 150,
+            "tags": [
+              "华硕",
+              "戴尔",
+              "联想"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "keyboard",
+        "name": "键盘",
+        "enabled": true,
+        "items": [
+          {
+            "id": "k1",
+            "name": "普通薄膜 / 杂牌机械",
+            "spec": "常规办公或入门杂牌机械",
+            "price": 50,
+            "tags": []
+          },
+          {
+            "id": "k2",
+            "name": "品牌入门机械",
+            "spec": "主流品牌基础款",
+            "price": 60,
+            "tags": [
+              "罗技",
+              "雷蛇"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "mouse",
+        "name": "鼠标",
+        "enabled": true,
+        "items": [
+          {
+            "id": "ms1",
+            "name": "普通办公鼠标",
+            "spec": "常规有线/无线办公鼠",
+            "price": 20,
+            "tags": []
+          },
+          {
+            "id": "ms2",
+            "name": "品牌游戏鼠标",
+            "spec": "主流入门级游戏鼠标",
+            "price": 40,
+            "tags": [
+              "罗技G102",
+              "雷蛇毒蝰入门"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "audio",
+        "name": "耳机 / 音响",
+        "enabled": false,
+        "items": [
+          {
+            "id": "a1",
+            "name": "普通耳机 / 桌面小音响",
+            "spec": "基础音频外设",
+            "price": 30,
+            "tags": [
+              "漫步者入门",
+              "杂牌头戴"
+            ]
+          },
+          {
+            "id": "a2",
+            "name": "品牌游戏耳机",
+            "spec": "主流品牌基础款",
+            "price": 60,
+            "tags": [
+              "极度未知飓风",
+              "罗技G系列",
+              "雷蛇北海巨妖"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "c5Combos": [
+    {
+      "id": "cb1",
+      "cpu": "i5-13600KF",
+      "gpu": "RTX 4060",
+      "storage": "1T",
+      "memory": "DDR4 2x16G"
+    },
+    {
+      "id": "cb2",
+      "cpu": "i5-13600KF",
+      "gpu": "RTX 4060 Ti 16G",
+      "storage": "1T",
+      "memory": "DDR4 2x16G"
+    },
+    {
+      "id": "cb3",
+      "cpu": "i5-13600KF",
+      "gpu": "RTX 5060 Ti 16G",
+      "storage": "1T",
+      "memory": "DDR5 2x16G"
+    },
+    {
+      "id": "cb4",
+      "cpu": "7800X3D",
+      "gpu": "RTX 5060 Ti 8G",
+      "storage": "1T",
+      "memory": "DDR5 2x16G"
+    },
+    {
+      "id": "cb5",
+      "cpu": "i5-12600KF",
+      "gpu": "RTX 4060",
+      "storage": "512G",
+      "memory": "DDR4 2x8G"
+    },
+    {
+      "id": "cb6",
+      "cpu": "9600X",
+      "gpu": "RTX 4060",
+      "storage": "1T",
+      "memory": "DDR5 2x16G"
+    },
+    {
+      "id": "cb7",
+      "cpu": "9700X",
+      "gpu": "RTX 5060 Ti 8G",
+      "storage": "1T",
+      "memory": "DDR5 2x16G"
+    },
+    {
+      "id": "cb8",
+      "cpu": "9800X3D",
+      "gpu": "RTX 5060 Ti 16G",
+      "storage": "1T",
+      "memory": "DDR5 2x16G"
+    }
+  ]
+}
