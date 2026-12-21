@@ -1,5 +1,6 @@
 {
   "params": {
+    "eagleeyeEnabled": true,
     "version": "EagleEye-V7.5-DESKTOP",
     "t2Pct": 90,
     "t1Pct": 94,

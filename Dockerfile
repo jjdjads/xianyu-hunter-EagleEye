@@ -11,7 +11,7 @@ FROM python:3.11-slim-bookworm
 WORKDIR /app
 ENV DEBIAN_FRONTEND=noninteractive VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 RUNNING_IN_DOCKER=true PLAYWRIGHT_BROWSERS_PATH=/ms-playwright TZ=Asia/Shanghai
 COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata tini libzbar0 && playwright install --with-deps --no-shell chromium && apt-get clean && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata tini libzbar0 xvfb && playwright install --with-deps --no-shell chromium && apt-get clean && rm -rf /var/lib/apt/lists/*
 # EagleEye 仓库没有 web-ui 前端源码，dist 是已提交的前端构建产物，直接复制。
 COPY dist /app/dist
 COPY src /app/src

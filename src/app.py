@@ -227,6 +227,35 @@ async def save_eagleeye_prices(request: Request, _user: str = _EeDepends(_verify
     return {"saved": True, "path": str(_EAGLEEYE_PRICES_PATH), "mtime": _EAGLEEYE_PRICES_PATH.stat().st_mtime}
 
 
+@app.patch("/api/eagleeye/enabled")
+async def toggle_eagleeye_enabled(request: Request, _user: str = _EeDepends(_verify_eagleeye_auth)):
+    body = await request.json()
+    if not isinstance(body, dict) or "enabled" not in body:
+        raise HTTPException(status_code=422, detail="请求体缺少 enabled 布尔字段")
+    enabled = bool(body["enabled"])
+    if not _EAGLEEYE_PRICES_PATH.exists():
+        raise HTTPException(status_code=404, detail="未找到 prompts/prices.json，请先保存一次价格库")
+    with _EAGLEEYE_PRICES_PATH.open("r", encoding="utf-8") as f:
+        data = _ee_json.load(f)
+    if not isinstance(data, dict):
+        data = {}
+    params = data.get("params")
+    if not isinstance(params, dict):
+        params = {}
+        data["params"] = params
+    params["eagleeyeEnabled"] = enabled
+    tmp_path = _EAGLEEYE_PRICES_PATH.with_suffix(".json.tmp")
+    with tmp_path.open("w", encoding="utf-8") as f:
+        _ee_json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, _EAGLEEYE_PRICES_PATH)
+    return {
+        "saved": True,
+        "enabled": enabled,
+        "path": str(_EAGLEEYE_PRICES_PATH),
+        "mtime": _EAGLEEYE_PRICES_PATH.stat().st_mtime,
+    }
+
+
 @app.get("/")
 async def read_root(request: Request):
     """提供 Vue 3 SPA 的主页面"""

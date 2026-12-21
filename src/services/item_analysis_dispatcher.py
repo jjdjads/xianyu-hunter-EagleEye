@@ -14,6 +14,7 @@ from src.keyword_rule_engine import build_search_text, evaluate_keyword_rules
 SellerLoader = Callable[[str], Awaitable[dict]]
 ImageDownloader = Callable[[str, list[str], str], Awaitable[list[str]]]
 AIAnalyzer = Callable[[dict, list[str], str], Awaitable[Optional[dict]]]
+PreFilter = Callable[[dict, str], Optional[dict]]
 Notifier = Callable[[dict, str], Awaitable[None]]
 Saver = Callable[[dict, str], Awaitable[bool]]
 
@@ -45,12 +46,14 @@ class ItemAnalysisDispatcher:
         ai_analyzer: AIAnalyzer,
         notifier: Notifier,
         saver: Saver,
+        pre_filter: Optional[PreFilter] = None,
     ) -> None:
         self._semaphore = asyncio.Semaphore(max(1, concurrency))
         self._skip_ai_analysis = skip_ai_analysis
         self._seller_loader = seller_loader
         self._image_downloader = image_downloader
         self._ai_analyzer = ai_analyzer
+        self._pre_filter = pre_filter
         self._notifier = notifier
         self._saver = saver
         self._tasks: set[asyncio.Task] = set()
@@ -123,9 +126,15 @@ class ItemAnalysisDispatcher:
     async def _run_ai_analysis(self, job: ItemAnalysisJob, record: dict) -> dict:
         image_paths: list[str] = []
         try:
-            image_paths = await self._download_images(job, record)
             if not job.prompt_text:
                 return self._build_ai_error_result("任务未配置AI prompt，跳过分析。")
+            if self._pre_filter is not None:
+                pre_result = self._pre_filter(record, job.prompt_text)
+                if pre_result is not None:
+                    pre_result.setdefault("analysis_source", "ai")
+                    pre_result.setdefault("keyword_hit_count", 0)
+                    return pre_result
+            image_paths = await self._download_images(job, record)
             ai_result = await self._ai_analyzer(record, image_paths, job.prompt_text)
             if not ai_result:
                 return self._build_ai_error_result(

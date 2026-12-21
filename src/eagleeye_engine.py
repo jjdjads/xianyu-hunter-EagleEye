@@ -132,9 +132,9 @@ def pre_filter_listing(title: str, desc: str, listed_price: int) -> Tuple[bool, 
     if listed_price and 0 < listed_price < 1200:
         return True, "G07b", f"[REJECT] 前置硬拦截(G07b)：挂价 ¥{listed_price} 明显低于白名单整机合理下限，疑似低价引流或非整机。"
 
-    # 3. 标题中明确出现禁用矿卡型号（且不含白名单 40/50/7000/9000/6750 关键词）
+    # 3. 标题中明确出现禁用矿卡型号（且不含白名单 40/50/7000/9000/6750/7650 关键词）
     title_low = (title or "").lower()
-    has_whitelist_hint = bool(re.search(r"(4060|4070|5060|5070|6750|7700|7800|7900|9060|9070)", title_low))
+    has_whitelist_hint = bool(re.search(r"(4060|4070|5060|5070|6750|7650|7700|7800|7900|9060|9070)", title_low))
     if not has_whitelist_hint:
         for pat, desc_msg in BLACKLIST_GPU_REGEXES:
             m = re.search(pat, title_low, flags=re.IGNORECASE)
@@ -274,6 +274,14 @@ class EagleEyeEngine:
                 self.cfg = json.load(f)
             self._last_mtime = mtime
 
+    def is_enabled(self) -> bool:
+        """检查 prices.json 中由网页 UI 控制的 EagleEye 引擎总开关（默认开启）"""
+        self.reload_if_needed()
+        raw = self.cfg.get("params", {}).get("eagleeyeEnabled", True)
+        if isinstance(raw, bool):
+            return raw
+        return str(raw).strip().lower() not in ("0", "false", "no", "off")
+
     # ---------- 精确查表方法（绝不近似套价、绝不脑补） ----------
 
     def _match_cpu(self, cpu_raw: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -410,24 +418,30 @@ class EagleEyeEngine:
     def _calc_motherboard_ref_price(self, mb_raw: Optional[str], platform: str) -> Optional[int]:
         if not mb_raw:
             return None
-        mb_up = str(mb_raw).upper()
+        mb_up = re.sub(r"\s+", " ", str(mb_raw).upper()).strip()
         plat_key = "am5" if platform == "AM5" else "am4" if platform == "AM4" else "intel"
         rows = self.cfg.get("motherboards", {}).get(plat_key, [])
+        chipsets = ["H610", "B660", "B760", "Z690", "Z790", "A520", "B450", "B550", "X570", "A620", "B650", "B850", "X670", "X870"]
 
-        # 1. 尝试精确/子串命中代表型号
+        # 1a. 优先精确/正向包含命中代表型号（文案包含完整型号名）
         for r in rows:
             for model in r.get("models", []):
-                # 提取芯片组+核心型号关键词
-                if model.upper() in mb_up or mb_up in model.upper():
+                if model.upper() in mb_up:
                     return int(r["price"])
 
+        # 1b. 反向包含仅在输入包含明确芯片组且带有具体型号信息时启用（防止仅写“华硕/微星”误命中首条 H610）
+        matched_chipset = next((cs for cs in chipsets if cs in mb_up), None)
+        if matched_chipset and len(mb_up) >= len(matched_chipset) + 3:
+            for r in rows:
+                for model in r.get("models", []):
+                    if mb_up in model.upper():
+                        return int(r["price"])
+
         # 2. 按芯片组兜底（宁严勿松，取同芯片组最低参考价）
-        chipsets = ["H610", "B660", "B760", "Z690", "Z790", "A520", "B450", "B550", "X570", "A620", "B650", "B850", "X670", "X870"]
-        for cs in chipsets:
-            if cs in mb_up:
-                matched_prices = [int(r["price"]) for r in rows if cs in r.get("tier", "").upper()]
-                if matched_prices:
-                    return min(matched_prices)
+        if matched_chipset:
+            matched_prices = [int(r["price"]) for r in rows if matched_chipset in r.get("tier", "").upper()]
+            if matched_prices:
+                return min(matched_prices)
         return None
 
     def _determine_a5(self, mb_raw: Optional[str], psu_brand_raw: Optional[str], cooler_raw: Optional[str], platform: str) -> Tuple[str, int]:
@@ -656,19 +670,23 @@ class EagleEyeEngine:
         if "stolen_or_stock_photo" in fatal_flags:
             review_reasons.append("G07疑似网图/复用图")
 
-        # G11 电源功率检查
+        # G11 电源功率检查（基于归一化 CPU 型号，自动覆盖新增的 i7/i9 及 13600/14600K 系列）
+        cpu_sig = _extract_cpu_signature(cpu_obj["model"])
+        is_high_power_intel = bool(re.match(r"^(?:I[79]-\d{5}[A-Z]*|I5-(?:13600|14600)K[A-Z]*)$", cpu_sig))
         psu_w = int(extracted.get("psu_wattage") or 0)
         rec_psu_m = re.search(r"(\d+)", str(gpu_obj.get("psu", "550")))
         rec_psu = int(rec_psu_m.group(1)) if rec_psu_m else 550
-        if cpu_obj["model"] in ("i5-14600KF", "i7-14700KF", "i9-12900KF", "i9-13900KF"):
+        if is_high_power_intel:
             rec_psu += 100
         if psu_w > 0 and psu_w < (rec_psu * 80 // 100):
             review_reasons.append(f"G11电源{psu_w}W低于建议{rec_psu}W的80%")
 
         # G12 常见主板供电禁配检查
-        if ("H610" in mb_up and cpu_obj["model"] in ("i7-14700KF", "i9-12900KF", "i9-13900KF", "i5-13600K", "i5-14600K")) or \
-           ("A520" in mb_up and cpu_obj["model"] in ("5700X3D", "5800X3D")) or \
-           ("A620" in mb_up and cpu_obj["model"] in ("9800X3D", "9950X3D", "9700X")):
+        is_am4_x3d = platform == "AM4" and cpu_sig.endswith("X3D")
+        is_am5_high_vrm = platform == "AM5" and (cpu_sig.endswith("X3D") or cpu_sig in ("9700X", "9900X", "9950X"))
+        if ("H610" in mb_up and is_high_power_intel) or \
+           ("A520" in mb_up and is_am4_x3d) or \
+           ("A620" in mb_up and is_am5_high_vrm):
             review_reasons.append(f"G12主板({mb_up})带{cpu_obj['model']}供电偏弱")
 
         # G13 内存通道未确认

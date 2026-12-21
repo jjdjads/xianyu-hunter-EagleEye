@@ -4,19 +4,23 @@
 
 ## EagleEye-V8 确定性算价引擎
 
-- 核心实现：`src/eagleeye_engine.py`（842 行），规则确定、可复现的算价逻辑，不依赖随机数与模型猜测。
-- 配套模块：`src/app.py`、`src/price_engine.py`、`src/push.py`、`src/spider.py`、`spider_v2.py`、`prompts/`
+- 核心实现：`src/eagleeye_engine.py`，规则确定、可复现的算价逻辑，不依赖随机数与模型猜测。
+- 配套模块：`src/app.py`、`src/ai_handler.py`、`src/scraper.py`、`src/services/item_analysis_dispatcher.py`、`src/services/notification_service.py`、`src/infrastructure/external/notification_clients/`、`spider_v2.py`、`prompts/`
+- 前置硬拦截：命中无卡/加价陷阱、低价引流或矿卡黑名单时，在下载商品图片和调用 AI 之前直接拦截，节省流量与 Token。
 - 价格与规则以配置文件为准，同一输入得到同一输出，便于回放与排查。
 
-## /eagleeye 在线调价热更新
+## /eagleeye 在线调价与引擎总开关（热更新）
 
 - 页面：`GET /eagleeye`
 - 查询当前价格：`GET /api/eagleeye/prices`
 - 在线调价：`PUT /api/eagleeye/prices`，修改后立即生效，无需重启容器。
+- 引擎总开关：`PATCH /api/eagleeye/enabled`（在 `/eagleeye` 页面右上角一键切换，对应 `prompts/prices.json` 中的 `params.eagleeyeEnabled`）：
+  - **开启（默认）**：走 EagleEye 台式机确定性算价引擎。
+  - **关闭**：不跑 EagleEye 引擎，立即切回原版通用 Prompt 模式（方便临时监控笔记本、手机等其他品类），无需重启容器。
 
 ## 手机端精简推送
 
-- 推送走 `src/push.py`，手机端只收到精简后的关键信息：商品、价格、变动与链接。
+- 推送统一走 `src/services/notification_service.py` 与 `src/infrastructure/external/notification_clients/`（其中企业微信客户端已精简为手机端直达链接，过滤电脑端冗余链接）。
 - 推送渠道与密钥全部放在 `.env` 中配置，本仓库不包含任何真实密钥。
 
 ## Docker 部署

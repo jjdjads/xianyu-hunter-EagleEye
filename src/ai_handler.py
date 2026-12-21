@@ -178,13 +178,47 @@ def _get_eagleeye_engine():
         return None
 
 
-def _should_use_eagleeye(prompt_text: str) -> bool:
+def _should_use_eagleeye(prompt_text: str, engine=None) -> bool:
     """判断当前任务是否应启用 EagleEye 台式机确定性引擎"""
+    if engine is None:
+        return False
+    if not engine.is_enabled():
+        return False
     if os.getenv("EAGLEEYE_FORCE_ALL", "false").lower() in ("1", "true", "yes"):
         return True
-    txt = prompt_text or ""
-    markers = ("EagleEye", "台式整机", "A1 CPU", "A2 显卡", "DESKTOP")
-    return any(m in txt for m in markers)
+    # 若显式开启 EAGLEEYE_MATCH_PROMPT_ONLY=true，则仅对台式机专属 Prompt 生效（不含通用 base_prompt 的 "EagleEye" 字样）
+    if os.getenv("EAGLEEYE_MATCH_PROMPT_ONLY", "false").lower() in ("1", "true", "yes"):
+        txt = prompt_text or ""
+        markers = ("台式整机", "A1 CPU", "A2 显卡", "DESKTOP")
+        return any(m in txt for m in markers)
+    # 默认由 /eagleeye 网页总开关控制：开启即走台式机确定性算价，关闭即回退原 Prompt 通用分析
+    return True
+
+
+def try_eagleeye_pre_filter(product_data: dict, prompt_text: str = "") -> dict | None:
+    """
+    在下载商品图片和调用 AI 之前执行 EagleEye 零成本前置硬拦截。
+    若命中拦截条件，直接返回标准 REJECT 字典；否则返回 None 继续正常流程。
+    """
+    if not prompt_text:
+        return None
+    engine = _get_eagleeye_engine()
+    if not _should_use_eagleeye(prompt_text, engine):
+        return None
+    listing_for_ee = _extract_listing_for_eagleeye(product_data)
+    should_reject, gate_code, pre_reason = pre_filter_listing(
+        listing_for_ee["title"],
+        listing_for_ee["desc"],
+        listing_for_ee["price"],
+    )
+    if should_reject:
+        safe_print(f"   [EagleEye前置拦截-跳过下图] {pre_reason}")
+        return engine._make_reject(
+            gate_code,
+            pre_reason.replace("[REJECT] ", ""),
+            {},
+        )
+    return None
 
 
 # ==================== 原有核心函数（完整保留） ====================
@@ -416,9 +450,9 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
         safe_print("   [AI分析] 错误：未提供AI分析所需的prompt文本。")
         return None
 
-    # 判断是否启用 EagleEye 确定性算价模式（AI 只提取事实 + Python 算价与风控）
-    eagleeye_engine = _get_eagleeye_engine() if _should_use_eagleeye(prompt_text) else None
-    use_eagleeye = eagleeye_engine is not None
+    # 判断是否启用 EagleEye 确定性算价模式（受 /eagleeye 网页总开关热控制）
+    eagleeye_engine = _get_eagleeye_engine()
+    use_eagleeye = _should_use_eagleeye(prompt_text, eagleeye_engine)
     listing_for_ee = _extract_listing_for_eagleeye(product_data) if use_eagleeye else None
 
     if use_eagleeye:
@@ -438,7 +472,9 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
         safe_print("   [EagleEye] 启用确定性算价模式（瘦身提取 Prompt + Python 0 误差算价）")
         system_prompt = SLIM_EXTRACTION_PROMPT
     else:
-        if _should_use_eagleeye(prompt_text) and _EAGLEEYE_AVAILABLE:
+        if eagleeye_engine is not None and not eagleeye_engine.is_enabled():
+            safe_print("   [EagleEye] 网页总开关已关闭，当前任务按原 Prompt 通用模式运行。")
+        elif _EAGLEEYE_AVAILABLE and os.getenv("EAGLEEYE_ENABLED", "true").lower() not in ("0", "false", "no", "off"):
             safe_print("   [EagleEye] 提示：未找到 prompts/prices.json，当前暂按原 Prompt 模式运行。")
         system_prompt = prompt_text
 

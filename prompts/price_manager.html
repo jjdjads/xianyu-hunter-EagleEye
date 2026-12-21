@@ -81,6 +81,14 @@
 
         <!-- 右侧全局快捷操作按钮 -->
         <div class="flex items-center flex-wrap gap-2">
+          <!-- EagleEye 引擎总开关：仅找台式机时开启；找其他品类时一键关闭切回通用 Prompt -->
+          <button id="btn-toggle-eagleeye" type="button" role="switch" aria-checked="true" title="开启：走 EagleEye 台式机确定性算价引擎；关闭：回退原版通用 Prompt 模式（找其他品类时关闭即可，无需重启）" class="inline-flex items-center gap-2 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg border transition shadow-sm bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100">
+            <span id="eagleeye-switch-track" class="relative inline-flex h-4 w-7 items-center rounded-full bg-emerald-600 transition-colors">
+              <span id="eagleeye-switch-thumb" class="inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform translate-x-3.5"></span>
+            </span>
+            <span id="eagleeye-switch-label">EagleEye 引擎：已开启</span>
+          </button>
+
           <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition">
             <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
@@ -125,6 +133,16 @@
             <span>一键导出 Prompt</span>
           </button>
         </div>
+      </div>
+      <!-- EagleEye 引擎关闭时的醒目提示横幅 -->
+      <div id="eagleeye-disabled-banner" class="hidden bg-amber-50 border-t border-amber-200 px-4 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-amber-900">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+          <span><strong>EagleEye 台式机算价引擎当前已关闭</strong>：监控任务将按原版通用 Prompt 模式运行（适合监控笔记本、手机等非台式机品类）。</span>
+        </div>
+        <button id="btn-reenable-eagleeye" type="button" class="px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md transition">
+          重新开启 EagleEye
+        </button>
       </div>
     </header>
 
@@ -183,6 +201,7 @@
       // ==================== 1. 默认 V7.5 行情价格库 ====================
       const DEFAULT_DATA = {
         params: {
+          eagleeyeEnabled: true,
           version: 'EagleEye-V7.5-DESKTOP',
           t2Pct: 90,
           t1Pct: 94,
@@ -418,6 +437,7 @@
 
         if (raw.params && typeof raw.params === 'object') {
           base.params = { ...base.params, ...raw.params };
+          base.params.eagleeyeEnabled = raw.params.eagleeyeEnabled !== false;
           if (!Array.isArray(base.params.g16Cities)) {
             base.params.g16Cities = deepClone(DEFAULT_DATA.params.g16Cities);
           }
@@ -537,9 +557,98 @@
 
       // ==================== 云端直连状态 ====================
       const CLOUD_API_URL = '/api/eagleeye/prices';
+      const CLOUD_TOGGLE_API_URL = '/api/eagleeye/enabled';
       let isCloudMode = false;
       let hasUnsavedServerChanges = false;
       let isSavingToServer = false;
+      let isTogglingEngine = false;
+
+      function updateEngineSwitchUI() {
+        const enabled = state.params.eagleeyeEnabled !== false;
+        const btn = document.getElementById('btn-toggle-eagleeye');
+        const track = document.getElementById('eagleeye-switch-track');
+        const thumb = document.getElementById('eagleeye-switch-thumb');
+        const label = document.getElementById('eagleeye-switch-label');
+        const banner = document.getElementById('eagleeye-disabled-banner');
+
+        if (btn) {
+          btn.setAttribute('aria-checked', String(enabled));
+          btn.className = enabled
+            ? 'inline-flex items-center gap-2 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg border transition shadow-sm bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+            : 'inline-flex items-center gap-2 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold rounded-lg border transition shadow-sm bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200';
+        }
+        if (track) {
+          track.className = enabled
+            ? 'relative inline-flex h-4 w-7 items-center rounded-full bg-emerald-600 transition-colors'
+            : 'relative inline-flex h-4 w-7 items-center rounded-full bg-slate-400 transition-colors';
+        }
+        if (thumb) {
+          thumb.className = enabled
+            ? 'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform translate-x-3.5'
+            : 'inline-block h-3 w-3 transform rounded-full bg-white shadow transition-transform translate-x-0.5';
+        }
+        if (label) {
+          label.textContent = enabled ? 'EagleEye 引擎：已开启' : 'EagleEye 引擎：已关闭';
+        }
+        if (banner) {
+          banner.classList.toggle('hidden', enabled);
+        }
+      }
+
+      async function setEagleEyeEnabled(nextEnabled) {
+        if (isTogglingEngine) return;
+        const prevEnabled = state.params.eagleeyeEnabled !== false;
+        const targetEnabled = Boolean(nextEnabled);
+        state.params.eagleeyeEnabled = targetEnabled;
+        updateEngineSwitchUI();
+        renderSidebarStats();
+
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.warn('本地保存引擎开关失败：', e);
+        }
+
+        if (!isCloudMode) {
+          showToast(
+            targetEnabled
+              ? '已开启 EagleEye 台式机算价引擎（本地模式，导出 JSON 后生效）'
+              : '已关闭 EagleEye 引擎，切回通用 Prompt 模式（本地模式）',
+            targetEnabled ? 'success' : 'warning'
+          );
+          return;
+        }
+
+        isTogglingEngine = true;
+        const btn = document.getElementById('btn-toggle-eagleeye');
+        if (btn) btn.disabled = true;
+        try {
+          const res = await fetch(CLOUD_TOGGLE_API_URL, {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ enabled: targetEnabled }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(body.detail || `HTTP ${res.status}`);
+          }
+          showToast(
+            targetEnabled
+              ? 'EagleEye 引擎已开启：监控任务将走台式机确定性算价（无需重启，即刻生效）'
+              : 'EagleEye 引擎已关闭：监控任务将按原版通用 Prompt 运行（无需重启，即刻生效）',
+            targetEnabled ? 'success' : 'warning'
+          );
+        } catch (err) {
+          state.params.eagleeyeEnabled = prevEnabled;
+          updateEngineSwitchUI();
+          renderSidebarStats();
+          showToast(`切换 EagleEye 引擎开关失败：${err.message}`, 'error');
+        } finally {
+          isTogglingEngine = false;
+          if (btn) btn.disabled = false;
+        }
+      }
 
       function updateCloudStatusUI(customText) {
         const dot = document.getElementById('save-status-dot');
@@ -590,6 +699,7 @@
         }
         const badge = document.getElementById('header-version-badge');
         if (badge) badge.textContent = state.params.version || 'EagleEye-V7.5-DESKTOP';
+        updateEngineSwitchUI();
         renderSidebarStats();
       }
 
@@ -791,7 +901,12 @@
         const mbCount = (state.motherboards.intel?.length || 0) + (state.motherboards.am5?.length || 0) + (state.motherboards.am4?.length || 0);
         const enabledAccCats = (state.accessories.categories || []).filter((c) => c.enabled).length;
 
+        const engineEnabled = state.params.eagleeyeEnabled !== false;
         statsEl.innerHTML = `
+          <div class="flex justify-between pb-1.5 mb-1.5 border-b border-slate-200">
+            <span>EagleEye 引擎</span>
+            <strong class="${engineEnabled ? 'text-emerald-600' : 'text-amber-600'}">${engineEnabled ? '已开启（台式机）' : '已关闭（通用）'}</strong>
+          </div>
           <div class="flex justify-between"><span>CPU 白名单</span><strong class="text-slate-900">${state.cpus.length} 款</strong></div>
           <div class="flex justify-between"><span>显卡白名单</span><strong class="text-slate-900">${state.gpus.length} 款</strong></div>
           <div class="flex justify-between"><span>主板参考档位</span><strong class="text-slate-900">${mbCount} 档</strong></div>
@@ -3232,6 +3347,15 @@ D_total 只能是整机总价上的一次性讲价，严禁拆成各配件分别
       const btnSaveServer = document.getElementById('btn-save-server');
       if (btnSaveServer) btnSaveServer.onclick = saveToServer;
 
+      const btnToggleEagleEye = document.getElementById('btn-toggle-eagleeye');
+      if (btnToggleEagleEye) {
+        btnToggleEagleEye.onclick = () => setEagleEyeEnabled(!(state.params.eagleeyeEnabled !== false));
+      }
+      const btnReenableEagleEye = document.getElementById('btn-reenable-eagleeye');
+      if (btnReenableEagleEye) {
+        btnReenableEagleEye.onclick = () => setEagleEyeEnabled(true);
+      }
+
       document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && isCloudMode) {
           e.preventDefault();
@@ -3242,6 +3366,7 @@ D_total 只能是整机总价上的一次性讲价，严禁拆成各配件分别
       // ==================== 10. 启动初始化 ====================
       const badge = document.getElementById('header-version-badge');
       if (badge) badge.textContent = state.params.version || 'EagleEye-V7.5-DESKTOP';
+      updateEngineSwitchUI();
       renderNav();
       renderSidebarStats();
       renderContent();

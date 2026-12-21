@@ -19,6 +19,7 @@ from src.ai_handler import (
     get_ai_analysis,
     send_ntfy_notification,
     cleanup_task_images,
+    try_eagleeye_pre_filter,
 )
 from src.config import (
     AI_DEBUG_MODE,
@@ -656,6 +657,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 ),
                 image_downloader=download_all_images,
                 ai_analyzer=get_ai_analysis,
+                pre_filter=try_eagleeye_pre_filter,
                 notifier=send_ntfy_notification,
                 saver=save_to_jsonl,
             )
