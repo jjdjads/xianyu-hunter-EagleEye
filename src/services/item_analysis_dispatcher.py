@@ -75,11 +75,44 @@ class ItemAnalysisDispatcher:
     async def _process_job(self, job: ItemAnalysisJob) -> None:
         record = copy.deepcopy(job.final_record)
         item_data = record.get("商品信息", {}) or {}
-        record["卖家信息"] = await self._load_seller_info(job)
-        record["ai_analysis"] = await self._build_analysis_result(job, record)
+        pre_result = self._try_pre_filter(job, record)
+        if pre_result is not None:
+            record["卖家信息"] = {
+                "卖家芝麻信用": job.zhima_credit_text,
+                "卖家注册时长": job.registration_duration_text,
+            }
+            record["ai_analysis"] = pre_result
+        else:
+            record["卖家信息"] = await self._load_seller_info(job)
+            record["ai_analysis"] = await self._build_analysis_result(
+                job,
+                record,
+                pre_filtered=True,
+            )
         if await self._saver(record, job.keyword):
             self.completed_count += 1
         await self._notify_if_recommended(item_data, record["ai_analysis"])
+
+    def _try_pre_filter(self, job: ItemAnalysisJob, record: dict) -> Optional[dict]:
+        if (
+            job.decision_mode == "keyword"
+            or self._skip_ai_analysis
+            or not job.prompt_text
+            or self._pre_filter is None
+        ):
+            return None
+        try:
+            pre_result = self._pre_filter(record, job.prompt_text)
+        except Exception as exc:
+            return self._build_ai_error_result(
+                f"AI前置拦截异常: {exc}",
+                error=str(exc),
+            )
+        if pre_result is not None:
+            pre_result.setdefault("analysis_source", "ai")
+            pre_result.setdefault("keyword_hit_count", 0)
+            return pre_result
+        return None
 
     async def _load_seller_info(self, job: ItemAnalysisJob) -> dict:
         seller_info = {}
@@ -93,12 +126,18 @@ class ItemAnalysisDispatcher:
         merged["卖家注册时长"] = job.registration_duration_text
         return merged
 
-    async def _build_analysis_result(self, job: ItemAnalysisJob, record: dict) -> dict:
+    async def _build_analysis_result(
+        self,
+        job: ItemAnalysisJob,
+        record: dict,
+        *,
+        pre_filtered: bool = False,
+    ) -> dict:
         if job.decision_mode == "keyword":
             return self._build_keyword_result(job, record)
         if self._skip_ai_analysis:
             return self._build_skip_ai_result()
-        return await self._run_ai_analysis(job, record)
+        return await self._run_ai_analysis(job, record, pre_filtered=pre_filtered)
 
     def _build_keyword_result(self, job: ItemAnalysisJob, record: dict) -> dict:
         search_text = build_search_text(record)
@@ -123,12 +162,18 @@ class ItemAnalysisDispatcher:
             payload["error"] = error
         return payload
 
-    async def _run_ai_analysis(self, job: ItemAnalysisJob, record: dict) -> dict:
+    async def _run_ai_analysis(
+        self,
+        job: ItemAnalysisJob,
+        record: dict,
+        *,
+        pre_filtered: bool = False,
+    ) -> dict:
         image_paths: list[str] = []
         try:
             if not job.prompt_text:
                 return self._build_ai_error_result("任务未配置AI prompt，跳过分析。")
-            if self._pre_filter is not None:
+            if not pre_filtered and self._pre_filter is not None:
                 pre_result = self._pre_filter(record, job.prompt_text)
                 if pre_result is not None:
                     pre_result.setdefault("analysis_source", "ai")

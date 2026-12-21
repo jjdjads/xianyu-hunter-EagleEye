@@ -510,7 +510,8 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
         cleanup_ai_logs(logs_dir, keep_days=1)
 
         current_time = datetime.now().strftime("%Y%m%d_%H%M%S")
-        log_filename = f"{current_time}.log"
+        safe_product_id = re.sub(r"[^0-9A-Za-z_-]+", "_", str(product_id)).strip("_") or "unknown"
+        log_filename = f"{current_time}_{safe_product_id}.log"
         log_filepath = os.path.join(logs_dir, log_filename)
 
         task_name = product_data.get("任务名称") or product_data.get("任务名") or "unknown"
@@ -653,7 +654,14 @@ async def get_ai_analysis(product_data, image_paths=None, prompt_text=""):
                 safe_print("-------------------------------------\n")
             safe_print(f"   [AI分析] 第{attempt + 1}次尝试AI调用失败: {e}")
             if attempt < max_retries - 1:
-                safe_print(f"   [AI分析] 准备第{attempt + 2}次重试...")
+                err_text = str(e).lower()
+                status_code = getattr(e, "status_code", None)
+                if status_code == 429 or "429" in err_text or "rate limit" in err_text or "rate-limited" in err_text:
+                    backoff = min(15, 2 ** (attempt + 1))
+                    safe_print(f"   [AI分析] 触发限流(429)，等待 {backoff} 秒后进行第{attempt + 2}次重试...")
+                    await asyncio.sleep(backoff)
+                else:
+                    safe_print(f"   [AI分析] 准备第{attempt + 2}次重试...")
                 continue
             else:
                 raise e

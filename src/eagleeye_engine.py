@@ -94,23 +94,30 @@ fatal_flags 仅在明确命中时填入对应代号：
 
 # 命中任意一条直接拒审（不花 AI Token，100% 拦死“不带显卡 / 要显卡+3000 / 拆卖”）
 PRE_FILTER_NO_GPU_PATTERNS = [
-    r"(不带|不含|没有|无|去|拆掉|自备)\s*(独立)?显卡",
-    r"\b无卡\b|无独显|不含独显|不带独显|核显主机|亮机卡",
+    r"(?:不带|不含|没有|去掉|拆除|拆掉|自备)\s*(?:独立)?显卡",
+    r"(?<![有非])无\s*(?:独立)?显卡(?!\s*(?:维修|拆修|暗病|问题|故障|损坏|翻新|矿|烧|坏|异响|花屏|掉驱动|售后))",
+    r"(?<![有非])无卡(?!顿|屏|死|住|退|滞|慢|机)|无独显|不含独显|不带独显|核显主机|亮机卡",
     r"(要|带|加|配|含)\s*(独立)?显卡\s*[+加另需补]\s*\d{2,5}(?!\s*(?:g|gb|t|tb|w|寸|核|线程|mhz))",
     r"显卡\s*(另算|另加|单算|单独算|加价|\+\s*\d{2,5}(?!\s*(?:g|gb|t|tb|w|寸|核|线程|mhz)))",
     r"(只出|单出|单卖)\s*(cpu|显卡|主板|内存|硬盘|机箱|电源|散热)",
     r"准系统|空机箱|到手机箱|拆卖|打包出配件",
 ]
 
-# 明确矿卡/禁用系列正则（避免把 RX 6750 GRE/XT 误杀）
+# 明确残缺主机（无内存等核心件，无法开机，且内存估值极高易造成严重误判）
+PRE_FILTER_INCOMPLETE_PATTERNS = [
+    r"(?:不带|不含|拆掉|自备|去掉)\s*内存条?",
+    r"(?<![有非])无\s*内存条?(?!\s*(?:维修|拆修|暗病|问题|故障|损坏|翻新|烧|坏|异响))",
+]
+
+# 明确矿卡/禁用系列正则（使用 ASCII 边界避免在中文连续文本中 \b 失效，并避免误杀 RX 6750 GRE/XT 与价格数字）
 BLACKLIST_GPU_REGEXES = [
-    (r"\bgtx\s*1[06]\d{2}(?:\s*(?:ti|super|s))?\b", "NVIDIA GTX 10/16 系禁用矿卡"),
-    (r"\brtx\s*[23]0\d{2}(?:\s*(?:ti|super|s))?\b", "NVIDIA RTX 20/30 系禁用矿卡"),
-    (r"\b(?:2060|2070|2080|3050|3060|3070|3080|3090)(?:\s*(?:ti|super|s))?\b", "NVIDIA RTX 20/30 系禁用矿卡"),
-    (r"\brx\s*5[5678]\d{2}(?:\s*xt)?\b", "AMD RX 5000 系禁用矿卡"),
-    (r"\brx\s*6(?:500|600|650|700|800|900|950)(?:\s*(?:xt|gre))?\b", "AMD RX 6000 系禁用矿卡"),
-    (r"\b(?:6600|6650|6700|6800|6900)\s*xt\b", "AMD RX 6000 系禁用矿卡"),
-    (r"\b(?:intel\s*)?arc\s*[ab]\d{3}\b", "Intel Arc 系列不在白名单"),
+    (r"(?<![a-z0-9])gtx\s*1[06]\d{2}(?:\s*(?:ti|super|s))?(?![a-z0-9])", "NVIDIA GTX 10/16 系禁用矿卡"),
+    (r"(?<![a-z0-9])rtx\s*[23]0\d{2}(?:\s*(?:ti|super|s))?(?![a-z0-9])", "NVIDIA RTX 20/30 系禁用矿卡"),
+    (r"(?<![a-z0-9¥￥])(?:2060|2070|2080|3050|3060|3070|3080|3090)(?:\s*(?:ti|super|s))?(?![a-z0-9])(?!\s*(?:元|块|rmb|mhz|w(?![a-z0-9])))", "NVIDIA RTX 20/30 系禁用矿卡"),
+    (r"(?<![a-z0-9])rx\s*5[5678]\d{2}(?:\s*xt)?(?![a-z0-9])", "AMD RX 5000 系禁用矿卡"),
+    (r"(?<![a-z0-9])rx\s*6(?:500|600|650|700|800|900|950)(?:\s*(?:xt|gre))?(?![a-z0-9])", "AMD RX 6000 系禁用矿卡"),
+    (r"(?<![a-z0-9])(?:6600|6650|6700|6800|6900|6950)\s*xt(?![a-z0-9])", "AMD RX 6000 系禁用矿卡"),
+    (r"(?<![a-z0-9])(?:intel\s*)?arc\s*[ab]\d{3}(?![a-z0-9])", "Intel Arc 系列不在白名单"),
 ]
 
 
@@ -128,18 +135,32 @@ def pre_filter_listing(title: str, desc: str, listed_price: int) -> Tuple[bool, 
             hit = m.group(0)
             return True, "G02", f"[REJECT] 前置硬拦截(G02)：文案命中「{hit}」，非完整含独显整机或存在显卡另加价陷阱，直接跳过 AI 分析。"
 
+    # 1b. 检查“无内存 / 不带内存”残缺整机陷阱
+    for pat in PRE_FILTER_INCOMPLETE_PATTERNS:
+        m = re.search(pat, text, flags=re.IGNORECASE)
+        if m:
+            hit = m.group(0)
+            return True, "G01", f"[REJECT] 前置硬拦截(G01)：文案命中「{hit}」，核心配件缺失，非完整台式整机，直接跳过 AI 分析。"
+
     # 2. 明显低价引流（整机挂价低于 1200 元几乎必为引流/单件/老古董）
     if listed_price and 0 < listed_price < 1200:
         return True, "G07b", f"[REJECT] 前置硬拦截(G07b)：挂价 ¥{listed_price} 明显低于白名单整机合理下限，疑似低价引流或非整机。"
 
-    # 3. 标题中明确出现禁用矿卡型号（且不含白名单 40/50/7000/9000/6750/7650 关键词）
-    title_low = (title or "").lower()
-    has_whitelist_hint = bool(re.search(r"(4060|4070|5060|5070|6750|7650|7700|7800|7900|9060|9070)", title_low))
+    # 3. 标题或正文中明确出现禁用矿卡型号（闲鱼标题常被截断，显卡多在正文；先剔除“不是4060”类否定提及再判断白名单线索）
+    text_for_wl = re.sub(
+        r"(?:不是|并非|非)\s*(?:rtx|rx)?\s*(?:4060|4070|5060|5070|6750|7650|7700|7800|7900|9060|9070)\w*",
+        " ",
+        text,
+        flags=re.IGNORECASE,
+    )
+    has_whitelist_hint = bool(
+        re.search(r"(4060|4070|5060|5070|6750|7650|7700|7800|7900|9060|9070)", text_for_wl)
+    )
     if not has_whitelist_hint:
         for pat, desc_msg in BLACKLIST_GPU_REGEXES:
-            m = re.search(pat, title_low, flags=re.IGNORECASE)
+            m = re.search(pat, text, flags=re.IGNORECASE)
             if m:
-                return True, "G15", f"[REJECT] 前置硬拦截(G15)：标题明确包含禁用/非白名单显卡「{m.group(0).upper()}」（{desc_msg}）。"
+                return True, "G15", f"[REJECT] 前置硬拦截(G15)：文案明确包含禁用/非白名单显卡「{m.group(0).upper()}」（{desc_msg}）。"
 
     return False, "", ""
 
@@ -162,13 +183,15 @@ def _norm_model(s: Optional[str]) -> str:
         "战斧", "魔龙", "万图师", "雪豹", "金属大师", "星曜", "ADOC", "大地之神", "樱瞳", "冰猎鹰", "雪鹰", "电竞叛客", "追风",
     ]
     for w in noise_words:
-        txt = re.sub(rf"\b{re.escape(w)}\b", " ", txt)
         if any("\u4e00" <= ch <= "\u9fff" for ch in w):
             txt = txt.replace(w, " ")
-    # 规范常见连写：RTX4060TI -> RTX 4060 TI，RX6750XT -> RX 6750 XT
+        else:
+            txt = re.sub(rf"(?<![A-Z0-9]){re.escape(w)}(?![A-Z0-9])", " ", txt)
+    # 规范常见连写：RTX4060TI -> RTX 4060 TI，RX6750XT -> RX 6750 XT，4060TI8G -> 4060 TI 8G
     txt = re.sub(r"(RTX|GTX|RX)(\d)", r"\1 \2", txt)
-    txt = re.sub(r"(\d)(TI|SUPER|XT|XTX|GRE)\b", r"\1 \2", txt)
-    txt = re.sub(r"(\d+)\s*GB\b", r"\1G", txt)
+    txt = re.sub(r"(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)(\d+\s*G(?:B)?)(?![A-Z0-9])", r"\1 \2", txt)
+    txt = re.sub(r"(\d)(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)(?![A-Z0-9])", r"\1 \2", txt)
+    txt = re.sub(r"(\d+)\s*GB(?![A-Z0-9])", r"\1G", txt)
     txt = re.sub(r"[-_/]+", "-", txt)
     txt = re.sub(r"\s+", " ", txt).strip()
     return txt
@@ -177,7 +200,7 @@ def _norm_model(s: Optional[str]) -> str:
 def _extract_cpu_signature(s: Optional[str]) -> str:
     """
     从任意系统截图/卖家文案中精确抽取 CPU 核心型号代号：
-    - Intel: 如 '英特尔 酷睿 12th Gen i5-14600KF 十四核' -> 'I5-14600KF'
+    - Intel: 如 '英特尔 酷睿 12th Gen i5-14600KF 十四核' -> 'I5-14600KF'；裸型号 '13600KF' -> '13600KF'
     - AMD:   如 'AMD Ryzen 7 7800X3D 8-Core Processor 八核' -> '7800X3D'
     绝不模糊近似（5600 != 5600X，5800X != 5800X3D，14600K != 14600KF）。
     """
@@ -185,27 +208,32 @@ def _extract_cpu_signature(s: Optional[str]) -> str:
         return ""
     cleaned = str(s).upper().strip()
     cleaned = re.sub(r"\((?:R|TM)\)", " ", cleaned)
-    cleaned = re.sub(r"\b\d{1,2}(?:TH|ST|ND|RD)\s+GEN\b", " ", cleaned)
+    cleaned = re.sub(r"(?<![A-Z0-9])\d{1,2}(?:TH|ST|ND|RD)\s+GEN(?![A-Z0-9])", " ", cleaned)
     cleaned = re.sub(r"\d{1,2}代", " ", cleaned)
-    cleaned = re.sub(r"\b\d+\s*-?\s*CORE\b", " ", cleaned)
-    cleaned = re.sub(r"\b(?:PROCESSOR|CPU)\b", " ", cleaned)
-    cleaned = re.sub(r"@\s*[\d.]+\s*GHZ\b", " ", cleaned)
+    cleaned = re.sub(r"(?<![A-Z0-9])\d+\s*-?\s*CORE(?![A-Z0-9])", " ", cleaned)
+    cleaned = re.sub(r"(?<![A-Z0-9])(?:PROCESSOR|CPU)(?![A-Z0-9])", " ", cleaned)
+    cleaned = re.sub(r"@\s*[\d.]+\s*GHZ(?![A-Z0-9])", " ", cleaned)
     cleaned = re.sub(r"[一二三四五六七八九十百\d]+核(?:\d+线程)?", " ", cleaned)
 
     # 1. 优先精确抽取 Intel 酷睿代号（i3/i5/i7/i9 + 4~5位型号 + 可选字母后缀）
-    m_intel = re.search(r"\b(I[3579])[-\s]?(\d{4,5}[A-Z]{0,3})\b", cleaned)
+    m_intel = re.search(r"(?<![A-Z0-9])(I[3579])[-\s]?(\d{4,5}[A-Z]{0,3})(?![A-Z0-9])", cleaned)
     if m_intel:
         return f"{m_intel.group(1)}-{m_intel.group(2)}"
 
+    # 1b. 兼容闲鱼常见省略 i5/i7/i9 前缀的 Intel 12/13/14 代裸型号（如 13600KF / 14700F / 12400F）
+    m_intel_bare = re.search(r"(?<![A-Z0-9])(1[234]\d{3}(?:KS|KF|K|F|T)?)(?![A-Z0-9])", cleaned)
+    if m_intel_bare:
+        return m_intel_bare.group(1)
+
     # 2. 精确抽取 AMD 锐龙代号（如 5600 / 5600X / 5700X3D / 7800X3D / 9700X / 9800X3D / 9950X3D）
-    m_amd = re.search(r"\b([3579]\d{3}(?:X3D|XT|X|GE|G|F)?)\b", cleaned)
+    m_amd = re.search(r"(?<![A-Z0-9])([35789]\d{3}(?:X3D|XT|X|GE|G|F)?)(?![A-Z0-9])", cleaned)
     if m_amd:
         return m_amd.group(1)
 
     # 3. 兜底回退到清洗后字符串
     target = _norm_model(cleaned)
     target = re.sub(r"^(?:R[3579]|[3579])[-\s]+(?=\d{4})", "", target)
-    target = re.sub(r"\b(I[3579])\s+(\d{4,5}[A-Z]*)\b", r"\1-\2", target)
+    target = re.sub(r"(?<![A-Z0-9])(I[3579])\s+(\d{4,5}[A-Z]*)(?![A-Z0-9])", r"\1-\2", target)
     return target
 
 
@@ -221,22 +249,23 @@ def _extract_gpu_signature(s: Optional[str], vram_gb: Optional[int] = None) -> T
     if not s:
         return "", "", "", ""
     txt = str(s).upper().strip()
-    # 规范常见连写，便于正则抽取
+    # 规范常见连写，便于正则抽取（支持中英无空格与 5060Ti8G 连写）
     txt = re.sub(r"(RTX|GTX|RX)(\d)", r"\1 \2", txt)
-    txt = re.sub(r"(\d)(TI|SUPER|XTX|XT|GRE)\b", r"\1 \2", txt)
-    txt = re.sub(r"(\d+)\s*GB\b", r"\1G", txt)
+    txt = re.sub(r"(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)(\d+\s*G(?:B)?)(?![A-Z0-9])", r"\1 \2", txt)
+    txt = re.sub(r"(\d)(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)(?![A-Z0-9])", r"\1 \2", txt)
+    txt = re.sub(r"(\d+)\s*GB(?![A-Z0-9])", r"\1G", txt)
 
     brand = ""
-    if re.search(r"\bRTX\b", txt):
+    if re.search(r"(?<![A-Z0-9])RTX(?![A-Z0-9])", txt):
         brand = "RTX"
-    elif re.search(r"\bGTX\b", txt):
+    elif re.search(r"(?<![A-Z0-9])GTX(?![A-Z0-9])", txt):
         brand = "GTX"
-    elif re.search(r"\bRX\b", txt):
+    elif re.search(r"(?<![A-Z0-9])RX(?![A-Z0-9])", txt):
         brand = "RX"
 
     # 抽取 4 位显卡核心数字及紧跟的精确后缀（TI SUPER / SUPER / TI / XTX / XT / GRE）
     m_core = re.search(
-        r"\b([1-9]\d{3})\b(?:\s*[-]?\s*(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)\b)?",
+        r"(?<![A-Z0-9])([1-9]\d{3})(?![A-Z0-9])(?:\s*[-]?\s*(TI\s+SUPER|SUPER|TI|XTX|XT|GRE)(?![A-Z0-9]))?",
         txt,
     )
     model_num = m_core.group(1) if m_core else ""
@@ -244,7 +273,7 @@ def _extract_gpu_signature(s: Optional[str], vram_gb: Optional[int] = None) -> T
 
     # 抽取显存容量（优先文本自带，其次 vram_gb 参数）
     vram_tag = ""
-    m_vram = re.search(r"\b(4|6|8|10|12|16|20|24|32)\s*G\b", txt)
+    m_vram = re.search(r"(?<![A-Z0-9])(4|6|8|10|12|16|20|24|32)\s*G(?![A-Z0-9])", txt)
     if m_vram:
         vram_tag = f"{m_vram.group(1)}G"
     elif isinstance(vram_gb, (int, float)) and int(vram_gb) > 0:
@@ -297,6 +326,10 @@ class EagleEyeEngine:
                 return item
             if in_sig.replace("-", " ") == cand_sig.replace("-", " "):
                 return item
+            # 兼容省略 i3/i5/i7/i9 前缀的 Intel 裸型号（如 13600KF 精确匹配 I5-13600KF）
+            if "-" not in in_sig and re.match(r"^I[3579]-", cand_sig):
+                if cand_sig.split("-", 1)[1] == in_sig:
+                    return item
         return None
 
     def _is_blacklisted_gpu(self, gpu_raw: Optional[str]) -> Optional[str]:
@@ -385,15 +418,23 @@ class EagleEyeEngine:
         lowest = min(st_list, key=lambda x: int(x["price"]))
         return lowest["key"], int(lowest["price"])
 
-    def _match_memory(self, mem_gen: Optional[str], total_gb: Optional[int], channels: Optional[int]) -> Tuple[str, int]:
+    def _match_memory(
+        self,
+        mem_gen: Optional[str],
+        total_gb: Optional[int],
+        channels: Optional[int],
+        platform: str = "",
+    ) -> Tuple[str, int]:
         mem_list = self.cfg.get("memory", [])
         if not mem_list:
             return "未知内存", 0
-        gen = (mem_gen or "DDR4").upper()
+        default_gen = "DDR5" if platform == "AM5" else "DDR4"
+        gen = (mem_gen or default_gen).upper()
         if gen not in ("DDR4", "DDR5"):
-            gen = "DDR4"
+            gen = default_gen
         gb = int(total_gb or 16)
-        ch = int(channels) if channels in (1, 2) else 1  # 未确认双通道时保守按单根
+        # 2 根或 4 根均按双通道计价；未确认时保守按单根
+        ch = 2 if channels in (2, 4) else 1
 
         # 构造目标规格键，如 DDR4 2x16G 或 DDR4 1x16G
         per_stick = gb // ch if ch == 2 else gb
@@ -457,13 +498,27 @@ class EagleEyeEngine:
         mb_txt = str(mb_raw or "")
         all_txt = f"{mb_txt} {psu_txt} {cooler_txt}".upper()
 
+        psu_up = psu_txt.upper()
+        cooler_up = cooler_txt.upper()
         # 杂牌电源一票压回 low
         for junk in a5.get("junkPsuBrands", []):
             if junk and junk.upper() in all_txt:
                 return "low", low_p
 
-        has_gold = any(b.upper() in all_txt for b in a5.get("goldPsuBrands", [])) or ("金牌" in psu_txt)
-        has_water = ("水冷" in cooler_txt) or any(h.upper() in cooler_txt.upper() for h in a5.get("highElements", []) if "水冷" in h)
+        has_gold = any(b.upper() in psu_up for b in a5.get("goldPsuBrands", [])) or ("金牌" in psu_txt)
+        chipset_tokens = ("Z690", "Z790", "X570", "X670", "X870", "B650", "B760", "B850")
+        cooler_high_tokens: List[str] = []
+        for elem in a5.get("highElements", []):
+            if not elem:
+                continue
+            elem_up = str(elem).upper()
+            if any(cs in elem_up for cs in chipset_tokens):
+                continue
+            for part in re.split(r"[/、,，]+", elem_up):
+                part = part.strip()
+                if len(part) >= 2:
+                    cooler_high_tokens.append(part)
+        has_water = ("水冷" in cooler_txt) or any(tok in cooler_up for tok in cooler_high_tokens)
         mb_ref = self._calc_motherboard_ref_price(mb_raw, platform)
 
         if mb_ref is None:
@@ -477,23 +532,84 @@ class EagleEyeEngine:
             return "high", high_p
         return "base", base_p
 
-    def _calc_accessories(self, included: bool, detected_list: List[str]) -> int:
+    def _calc_accessories(
+        self,
+        included: bool,
+        detected_list: List[str],
+        listing_text: str = "",
+    ) -> int:
         if not included or not detected_list:
             return 0
         acc = self.cfg.get("accessories", {})
         cap = int(acc.get("cap", 600))
-        total = 0
-        joined = " ".join(detected_list).lower()
+        listing_low = (listing_text or "").lower()
+        entries = [str(x).strip().lower() for x in detected_list if str(x).strip()]
+        if not entries:
+            return 0
 
+        cat_aliases = {
+            "monitor": ["显示器", "电竞屏", "办公屏", "高刷屏", "曲面屏", "带鱼屏"],
+            "keyboard": ["键盘", "键鼠"],
+            "mouse": ["鼠标", "键鼠"],
+            "audio": ["耳机", "耳麦", "音响", "音箱"],
+        }
+        high_end_excludes = [str(k).strip().lower() for k in acc.get("highEndExcludes", []) if str(k).strip()]
+
+        total = 0
         for cat in acc.get("categories", []):
             if not cat.get("enabled"):
                 continue
-            # 同品类多件只取最高档
+            cat_id = str(cat.get("id", "")).lower()
+            items = cat.get("items", [])
+            if not items:
+                continue
+
+            # 若文案明确排除显示器（如“不含显示器”），不计入显示器加价
+            if cat_id == "monitor" and re.search(r"(?:不含|不带|无|不送|不要)\s*显示器", listing_low):
+                continue
+
+            cat_name_parts = [p.strip().lower() for p in re.split(r"[/、,，\s]+", str(cat.get("name", ""))) if len(p.strip()) >= 2]
+            belongs_tokens = set(cat_name_parts + cat_aliases.get(cat_id, []))
+            for item in items:
+                for p in re.split(r"[/、,，]+", str(item.get("name", ""))):
+                    p = p.strip().lower()
+                    if len(p) >= 2:
+                        belongs_tokens.add(p)
+
+            # 只检查属于该品类的外设条目，防止跨品类标签（如“罗技鼠标”误触发键盘）串扰
+            cat_entries = [
+                e for e in entries
+                if any(tok in e for tok in belongs_tokens)
+                and not any(ex in e for ex in high_end_excludes)
+            ]
+            if not cat_entries:
+                continue
+
             best_cat_price = 0
-            for item in cat.get("items", []):
-                keywords = [item.get("name", ""), cat.get("name", "")] + list(item.get("tags", []))
-                if any(k and k.lower() in joined for k in keywords if len(k) >= 2):
-                    best_cat_price = max(best_cat_price, int(item.get("price", 0)))
+            matched_specific = False
+            for entry in cat_entries:
+                for item in items:
+                    item_name_parts = [
+                        p.strip().lower()
+                        for p in re.split(r"[/、,，]+", str(item.get("name", "")))
+                        if len(p.strip()) >= 2
+                    ]
+                    item_tags = [str(t).strip().lower() for t in item.get("tags", []) if len(str(t).strip()) >= 2]
+                    specific_keywords = item_name_parts + item_tags
+                    spec_low = str(item.get("spec", "")).lower()
+                    is_hit = any(k in entry for k in specific_keywords)
+                    # 显示器高刷特征兜底：若条目含 144Hz+/电竞 但未命中品牌标签，匹配入门电竞屏档位
+                    if not is_hit and cat_id == "monitor" and not item_tags and ("144hz" in spec_low or "电竞" in str(item.get("name", ""))):
+                        if re.search(r"(?:144|165|170|180|240|280|360)\s*hz|电竞", entry):
+                            is_hit = True
+                    if is_hit:
+                        matched_specific = True
+                        best_cat_price = max(best_cat_price, int(item.get("price", 0)))
+
+            if not matched_specific:
+                # 仅命中品类大名（如“普通显示器”/“送键鼠”），保守按该品类最低档计价
+                best_cat_price = min(int(item.get("price", 0)) for item in items)
+
             total += best_cat_price
         return min(total, cap)
 
@@ -579,18 +695,23 @@ class EagleEyeEngine:
         platform = cpu_obj["platform"]
         mem_gen = (extracted.get("memory_gen") or "").upper()
         mb_up = str(extracted.get("motherboard_raw") or "").upper()
-        if platform == "AM5" and (mem_gen == "DDR4" or re.search(r"A520|B450|B550|H610|B660|B760|Z690|Z790", mb_up)):
+        if platform == "AM5" and (mem_gen == "DDR4" or re.search(r"A520|B450|B550|X570|H610|B660|B760|Z690|Z790|B860|Z890", mb_up)):
             return self._make_reject("G05", f"AM5 平台({cpu_obj['model']})与 DDR4/非AM5 主板冲突", extracted)
-        if platform == "AM4" and (mem_gen == "DDR5" or re.search(r"B650|X670|X870|H610|B660|B760|Z690|Z790", mb_up)):
+        if platform == "AM4" and (mem_gen == "DDR5" or re.search(r"A620|B650|B850|X670|X870|H610|B660|B760|Z690|Z790|B860|Z890", mb_up)):
             return self._make_reject("G05", f"AM4 平台({cpu_obj['model']})与 DDR5/非AM4 主板冲突", extracted)
-        if platform == "LGA1700" and re.search(r"A520|B450|B550|X570|A620|B650|X670|X870", mb_up):
+        if platform == "LGA1700" and re.search(r"A520|B450|B550|X570|A620|B650|B850|X670|X870", mb_up):
             return self._make_reject("G05", f"Intel 平台({cpu_obj['model']})与 AMD 主板冲突", extracted)
 
         # === 第 2 步：Python 0 误差整数算价 ===
         cpu_price = int(cpu_obj["price"])
         gpu_price = int(gpu_obj["price"])
         st_key, st_price = self._match_storage(extracted.get("storage_gb"))
-        mem_key, mem_price = self._match_memory(mem_gen, extracted.get("memory_total_gb"), extracted.get("memory_channels"))
+        mem_key, mem_price = self._match_memory(
+            mem_gen,
+            extracted.get("memory_total_gb"),
+            extracted.get("memory_channels"),
+            platform=platform,
+        )
         a5_tier, a5_price = self._determine_a5(
             extracted.get("motherboard_raw"),
             extracted.get("psu_brand_raw"),
@@ -600,6 +721,7 @@ class EagleEyeEngine:
         acc_price = self._calc_accessories(
             bool(extracted.get("bundle_accessories_included")),
             extracted.get("accessories_detected") or [],
+            listing_text=f"{title}\n{desc}",
         )
 
         S = cpu_price + gpu_price + st_price + mem_price + a5_price + acc_price
@@ -689,8 +811,8 @@ class EagleEyeEngine:
            ("A620" in mb_up and is_am5_high_vrm):
             review_reasons.append(f"G12主板({mb_up})带{cpu_obj['model']}供电偏弱")
 
-        # G13 内存通道未确认
-        if extracted.get("memory_channels") not in (1, 2):
+        # G13 内存通道未确认（2 根或 4 根均视为双通道）
+        if extracted.get("memory_channels") not in (1, 2, 4):
             review_reasons.append("G13内存双通道未确认")
 
         # G16 自提城市限制

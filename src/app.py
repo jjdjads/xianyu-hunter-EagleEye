@@ -170,6 +170,7 @@ from fastapi.responses import JSONResponse
 # ==================== EagleEye 在线调价与价格库热更新 ====================
 import json as _ee_json
 import secrets as _ee_secrets
+import tempfile as _ee_tempfile
 from pathlib import Path as _EePath
 from fastapi import Depends as _EeDepends
 from fastapi.security import HTTPBasic as _EeHTTPBasic, HTTPBasicCredentials as _EeCreds
@@ -216,15 +217,43 @@ async def get_eagleeye_prices(_user: str = _EeDepends(_verify_eagleeye_auth)):
         data = _ee_json.load(f)
     return {"exists": True, "path": str(_EAGLEEYE_PRICES_PATH), "mtime": _EAGLEEYE_PRICES_PATH.stat().st_mtime, "data": data}
 
+def _atomic_write_eagleeye_prices(data: dict) -> float:
+    _EAGLEEYE_PRICES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = _ee_tempfile.mkstemp(
+        prefix=".prices_",
+        suffix=".json.tmp",
+        dir=str(_EAGLEEYE_PRICES_PATH.parent),
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            _ee_json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_name, _EAGLEEYE_PRICES_PATH)
+    except Exception:
+        try:
+            os.remove(tmp_name)
+        except OSError:
+            pass
+        raise
+    return _EAGLEEYE_PRICES_PATH.stat().st_mtime
+
+def _validate_eagleeye_prices_payload(payload: object) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="价格库配置必须是 JSON 对象")
+    required_dict_keys = ("params",)
+    required_list_keys = ("cpus", "gpus", "storage", "memory")
+    for key in required_dict_keys:
+        if not isinstance(payload.get(key), dict):
+            raise HTTPException(status_code=422, detail=f"价格库配置缺少有效对象字段: {key}")
+    for key in required_list_keys:
+        if not isinstance(payload.get(key), list):
+            raise HTTPException(status_code=422, detail=f"价格库配置缺少有效列表字段: {key}")
+    return payload
+
 @app.put("/api/eagleeye/prices")
 async def save_eagleeye_prices(request: Request, _user: str = _EeDepends(_verify_eagleeye_auth)):
-    payload = await request.json()
-    _EAGLEEYE_PRICES_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = _EAGLEEYE_PRICES_PATH.with_suffix(".json.tmp")
-    with tmp_path.open("w", encoding="utf-8") as f:
-        _ee_json.dump(payload, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, _EAGLEEYE_PRICES_PATH)
-    return {"saved": True, "path": str(_EAGLEEYE_PRICES_PATH), "mtime": _EAGLEEYE_PRICES_PATH.stat().st_mtime}
+    payload = _validate_eagleeye_prices_payload(await request.json())
+    mtime = _atomic_write_eagleeye_prices(payload)
+    return {"saved": True, "path": str(_EAGLEEYE_PRICES_PATH), "mtime": mtime}
 
 
 @app.patch("/api/eagleeye/enabled")
@@ -244,15 +273,12 @@ async def toggle_eagleeye_enabled(request: Request, _user: str = _EeDepends(_ver
         params = {}
         data["params"] = params
     params["eagleeyeEnabled"] = enabled
-    tmp_path = _EAGLEEYE_PRICES_PATH.with_suffix(".json.tmp")
-    with tmp_path.open("w", encoding="utf-8") as f:
-        _ee_json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp_path, _EAGLEEYE_PRICES_PATH)
+    mtime = _atomic_write_eagleeye_prices(data)
     return {
         "saved": True,
         "enabled": enabled,
         "path": str(_EAGLEEYE_PRICES_PATH),
-        "mtime": _EAGLEEYE_PRICES_PATH.stat().st_mtime,
+        "mtime": mtime,
     }
 
 

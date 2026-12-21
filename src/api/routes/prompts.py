@@ -14,12 +14,14 @@ _PROMPTS_DIR = Path("prompts").resolve()
 
 
 def _safe_prompt_path(filename: str) -> Path:
-    """返回经过 containment 检查的绝对路径，防止任意 OS 上的路径穿越。"""
+    """返回经过 containment 与后缀检查的绝对路径，防止路径穿越或读写非 .txt 配置文件。"""
     try:
         resolved = (_PROMPTS_DIR / filename).resolve()
         resolved.relative_to(_PROMPTS_DIR)
     except (ValueError, OSError):
         raise HTTPException(status_code=400, detail="无效的文件名")
+    if resolved.suffix.lower() != ".txt":
+        raise HTTPException(status_code=400, detail="只允许访问 .txt 类型的 Prompt 文件")
     return resolved
 
 
