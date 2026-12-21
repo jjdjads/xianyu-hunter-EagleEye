@@ -431,6 +431,39 @@ class TestDispatcherAndRouteGuards(unittest.TestCase):
             )
             self.assertIsNone(passed)
 
+    def test_ai_settings_test_uses_numeric_timeout_compatible_with_httpx2(self):
+        try:
+            from src.api.routes import settings as settings_route
+        except ImportError:
+            self.skipTest("fastapi/settings route deps not installed in test interpreter")
+
+        captured = {}
+
+        class FakeOpenAI:
+            def __init__(self, **kwargs):
+                captured.update(kwargs)
+
+            def close(self):
+                captured["closed"] = True
+
+        with mock.patch("openai.OpenAI", FakeOpenAI), \
+             mock.patch.object(settings_route, "create_ai_response_sync", return_value=object()), \
+             mock.patch.object(settings_route, "extract_ai_response_content", return_value="OK"):
+            result = asyncio.run(
+                settings_route.test_ai_settings(
+                    {
+                        "OPENAI_API_KEY": "sk-test",
+                        "OPENAI_BASE_URL": "https://example.com/v1",
+                        "OPENAI_MODEL_NAME": "gpt-test",
+                    }
+                )
+            )
+
+        self.assertTrue(result["success"])
+        self.assertIsInstance(captured["timeout"], (int, float))
+        self.assertEqual(captured["timeout"], 30.0)
+        self.assertTrue(captured.get("closed"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -283,12 +283,30 @@ async def update_ai_settings(settings: AISettingsModel):
     return {"message": "AI设置已成功更新"}
 
 
+def _build_sync_proxy_http_client(proxy_url: str, timeout: float = 30.0):
+    """构建与当前 openai SDK 底层 HTTP 客户端（httpx2 或 httpx）兼容的同步代理客户端。"""
+    try:
+        from openai import DefaultHttpxClient
+
+        return DefaultHttpxClient(proxy=proxy_url, timeout=timeout)
+    except ImportError:
+        pass
+    try:
+        import httpx2
+
+        return httpx2.Client(proxy=proxy_url, timeout=timeout)
+    except ImportError:
+        import httpx
+
+        return httpx.Client(proxy=proxy_url, timeout=timeout)
+
+
 @router.post("/ai/test")
 async def test_ai_settings(settings: dict):
     """测试AI模型设置是否有效"""
+    client = None
     try:
         from openai import OpenAI
-        import httpx
 
         stored_api_key = env_manager.get_value("OPENAI_API_KEY", "")
         submitted_api_key = settings.get("OPENAI_API_KEY", "")
@@ -297,12 +315,15 @@ async def test_ai_settings(settings: dict):
         client_params = {
             "api_key": api_key,
             "base_url": settings.get("OPENAI_BASE_URL", ""),
-            "timeout": httpx.Timeout(30.0),
+            "timeout": 30.0,
         }
 
-        proxy_url = settings.get("PROXY_URL", "")
+        proxy_url = (settings.get("PROXY_URL") or "").strip()
         if proxy_url:
-            client_params["http_client"] = httpx.Client(proxy=proxy_url)
+            client_params["http_client"] = _build_sync_proxy_http_client(
+                proxy_url,
+                timeout=30.0,
+            )
 
         model_name = settings.get("OPENAI_MODEL_NAME", "")
         client = OpenAI(**client_params)
@@ -345,3 +366,9 @@ async def test_ai_settings(settings: dict):
             "success": False,
             "message": f"AI模型连接测试失败: {exc}",
         }
+    finally:
+        if client is not None and hasattr(client, "close"):
+            try:
+                client.close()
+            except Exception:
+                pass
