@@ -120,17 +120,17 @@ def build_chromium_launch_args(crash_dumps_dir: str) -> list[str]:
 
     Docker 里的 Playwright Chromium 会拉起 chrome_crashpad_handler。数据库路径一旦落到
     ``/``，handler 会自监控重启并占住大量内存。这里禁用 crash reporter，同时把 dump
-    目录固定到可写临时目录。
+    目录固定到可写临时目录；移除 `--disable-web-security` 等强自动化特征参数。
     """
     return [
         "--disable-blink-features=AutomationControlled",
         "--disable-dev-shm-usage",
         "--no-sandbox",
         "--disable-setuid-sandbox",
-        "--disable-web-security",
         "--disable-breakpad",
         "--disable-crash-reporter",
-        "--disable-features=IsolateOrigins,site-per-process,Crashpad",
+        "--disable-features=Crashpad",
+        "--window-size=1440,900",
         f"--crash-dumps-dir={crash_dumps_dir}",
     ]
 
@@ -275,7 +275,7 @@ def _get_rotation_settings(task_config: dict) -> dict:
 
 def _get_ai_analysis_concurrency(task_config: dict) -> int:
     configured = task_config.get("ai_analysis_concurrency")
-    default = _as_int(os.getenv("AI_ANALYSIS_CONCURRENCY"), 2)
+    default = _as_int(os.getenv("AI_ANALYSIS_CONCURRENCY"), 1)
     return max(1, _as_int(configured, default))
 
 
@@ -286,18 +286,38 @@ def _get_seller_profile_cache_ttl(task_config: dict) -> int:
 
 
 def _default_context_options() -> dict:
+    """与 www.goofish.com PC 搜索/详情接口一致的桌面端默认上下文（若使用增强快照会被真机环境覆盖）。"""
     return {
-        "user_agent": "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-        "viewport": {"width": 412, "height": 915},
-        "device_scale_factor": 2.625,
-        "is_mobile": True,
-        "has_touch": True,
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "viewport": {"width": 1440, "height": 900},
+        "device_scale_factor": 1,
+        "is_mobile": False,
+        "has_touch": False,
         "locale": "zh-CN",
         "timezone_id": "Asia/Shanghai",
-        "permissions": ["geolocation"],
-        "geolocation": {"longitude": 121.4737, "latitude": 31.2304},
         "color_scheme": "light",
     }
+
+
+def _try_list_page_pre_filter(
+    *,
+    decision_mode: str,
+    skip_ai_analysis: bool,
+    prompt_text: str,
+    record: dict,
+) -> Optional[dict]:
+    """在打开商品详情页之前先执行 EagleEye 零成本前置硬拦截，减少无效详情页与风控暴露。"""
+    if decision_mode != "ai" or skip_ai_analysis or not prompt_text:
+        return None
+    try:
+        pre_result = try_eagleeye_pre_filter(record, prompt_text)
+    except Exception as exc:
+        print(f"   [EagleEye列表页前置拦截] 执行异常，降级进入详情页: {exc}")
+        return None
+    if pre_result is not None:
+        pre_result.setdefault("analysis_source", "ai")
+        pre_result.setdefault("keyword_hit_count", 0)
+    return pre_result
 
 
 def _clean_kwargs(options: dict) -> dict:
@@ -662,30 +682,8 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                 saver=save_to_jsonl,
             )
 
-            # 增强反检测脚本（模拟真实移动设备）
-            await context.add_init_script("""
-                // 移除webdriver标识
-                Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-
-                // 模拟真实移动设备的navigator属性
-                Object.defineProperty(navigator, 'plugins', {get: () => [1, 2, 3, 4, 5]});
-                Object.defineProperty(navigator, 'languages', {get: () => ['zh-CN', 'zh', 'en-US', 'en']});
-
-                // 添加chrome对象
-                window.chrome = {runtime: {}, loadTimes: function() {}, csi: function() {}};
-
-                // 模拟触摸支持
-                Object.defineProperty(navigator, 'maxTouchPoints', {get: () => 5});
-
-                // 覆盖permissions查询（避免暴露自动化）
-                const originalQuery = window.navigator.permissions.query;
-                window.navigator.permissions.query = (parameters) => (
-                    parameters.name === 'notifications' ?
-                        Promise.resolve({state: Notification.permission}) :
-                        originalQuery(parameters)
-                );
-            """)
-
+            # 不再注入伪造的 navigator.plugins 数组 / 假 window.chrome / 手机 maxTouchPoints，
+            # 避免触发原型链与桌面 UA 矛盾检测；依赖原生 --disable-blink-features=AutomationControlled 与真实环境快照。
             page = await context.new_page()
 
             try:
@@ -974,6 +972,7 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     if final_response and final_response.ok
                     else initial_response
                 )
+                detail_visit_count = 0
                 for page_num in range(1, max_pages + 1):
                     if stop_scraping:
                         break
@@ -1024,11 +1023,46 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                             )
                             continue
 
+                        # 列表页级零成本前置硬拦截：命中矿卡/无卡/无内存/低价时，连详情页和卖家主页都不打开
+                        list_pre_record = {
+                            "爬取时间": datetime.now().isoformat(),
+                            "搜索关键字": keyword,
+                            "任务名称": task_config.get("task_name", "Untitled Task"),
+                            "商品信息": item_data,
+                            "卖家信息": {},
+                        }
+                        list_pre_result = _try_list_page_pre_filter(
+                            decision_mode=decision_mode,
+                            skip_ai_analysis=SKIP_AI_ANALYSIS,
+                            prompt_text=ai_prompt_text,
+                            record=list_pre_record,
+                        )
+                        if list_pre_result is not None:
+                            price_reference = build_market_reference(
+                                keyword=keyword,
+                                item=item_data,
+                                current_market_items=basic_items,
+                                historical_snapshots=historical_snapshots,
+                            )
+                            list_pre_record["价格参考"] = price_reference
+                            list_pre_record["price_insight"] = price_reference.get(
+                                "本商品价格位置", {}
+                            )
+                            list_pre_record["ai_analysis"] = list_pre_result
+                            if await save_to_jsonl(list_pre_record, keyword):
+                                processed_links.add(unique_key)
+                                processed_item_count += 1
+                            log_time(
+                                f"[页内进度 {i}/{total_items_on_page}] 列表页前置拦截(跳过详情页): {item_data['商品标题'][:24]}... -> {list_pre_result.get('reason', '')[:80]}"
+                            )
+                            continue
+
                         log_time(
                             f"[页内进度 {i}/{total_items_on_page}] 发现新商品，获取详情: {item_data['商品标题'][:30]}..."
                         )
-                        # --- 修改: 访问详情页前的等待时间，模拟用户在列表页上看了一会儿 ---
-                        await random_sleep(2, 4)  # 原来是 (2, 4)
+                        # 访问详情页前模拟用户在列表页浏览停顿
+                        await random_sleep(3, 6)
+                        detail_visit_count += 1
 
                         detail_page = await context.new_page()
                         try:
@@ -1162,11 +1196,16 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                                     f"商品已提交后台分析。累计处理 {processed_item_count} 个新商品。"
                                 )
 
-                                # --- 修改: 增加单个商品处理后的主要延迟 ---
+                                # 增加单个商品处理后的主要延迟，降低连续访问详情页的频次特征
                                 log_time(
                                     "[反爬] 执行一次主要的随机延迟以模拟用户浏览间隔..."
                                 )
-                                await random_sleep(5, 10)
+                                await random_sleep(6, 12)
+                                if detail_visit_count % 8 == 0:
+                                    log_time(
+                                        "[反爬] 已连续浏览 8 个详情页，执行一次随机长停顿..."
+                                    )
+                                    await random_sleep(12, 20)
                             else:
                                 print(
                                     f"   错误: 获取商品详情API响应失败，状态码: {detail_response.status}"

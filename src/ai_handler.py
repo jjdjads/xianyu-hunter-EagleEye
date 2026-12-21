@@ -11,11 +11,15 @@ from urllib.parse import urlencode, urlparse, urlunparse, parse_qsl
 
 import requests
 
-# 设置标准输出编码为UTF-8，解决Windows控制台编码问题
+# 设置标准输出编码为UTF-8，解决Windows控制台编码问题（优先使用 reconfigure 避免 detach 破坏外部持有的流引用）
 if sys.platform.startswith('win'):
-    import codecs
-    sys.stdout = codecs.getwriter('utf-8')(sys.stdout.detach())
-    sys.stderr = codecs.getwriter('utf-8')(sys.stderr.detach())
+    for _stream_name in ('stdout', 'stderr'):
+        _stream = getattr(sys, _stream_name, None)
+        if _stream is not None and hasattr(_stream, 'reconfigure'):
+            try:
+                _stream.reconfigure(encoding='utf-8')
+            except Exception:
+                pass
 
 from src.config import (
     AI_DEBUG_MODE,

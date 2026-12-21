@@ -1,9 +1,11 @@
 import asyncio
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -385,6 +387,49 @@ class TestDispatcherAndRouteGuards(unittest.TestCase):
 
         valid_path = _safe_prompt_path("base_prompt.txt")
         self.assertEqual(valid_path.name, "base_prompt.txt")
+
+    def test_scraper_hardening_defaults_and_list_page_pre_filter(self):
+        try:
+            from src.scraper import (
+                _default_context_options,
+                _get_ai_analysis_concurrency,
+                _try_list_page_pre_filter,
+                build_chromium_launch_args,
+            )
+        except ImportError:
+            self.skipTest("playwright/scraper deps not installed in test interpreter")
+
+        args = build_chromium_launch_args("/tmp/crashpad")
+        self.assertIn("--disable-blink-features=AutomationControlled", args)
+        self.assertNotIn("--disable-web-security", args)
+
+        ctx = _default_context_options()
+        self.assertFalse(ctx["is_mobile"])
+        self.assertFalse(ctx["has_touch"])
+        self.assertIn("Windows NT", ctx["user_agent"])
+        self.assertNotIn("geolocation", ctx)
+
+        self.assertEqual(_get_ai_analysis_concurrency({}), 1)
+
+        with mock.patch.dict(os.environ, {"EAGLEEYE_PRICES_FILE": PRICES_PATH}):
+            blocked = _try_list_page_pre_filter(
+                decision_mode="ai",
+                skip_ai_analysis=False,
+                prompt_text="prompt",
+                record={"商品信息": {"商品标题": "5600X+6600XT游戏主机", "当前售价": "¥3650"}},
+            )
+            self.assertIsNotNone(blocked)
+            self.assertEqual(blocked["decision_channel"], "REJECT")
+            self.assertEqual(blocked["analysis_source"], "ai")
+            self.assertIn("G15", blocked["reason"])
+
+            passed = _try_list_page_pre_filter(
+                decision_mode="ai",
+                skip_ai_analysis=False,
+                prompt_text="prompt",
+                record={"商品信息": {"商品标题": "13600KF+RTX4060整机", "当前售价": "¥4500"}},
+            )
+            self.assertIsNone(passed)
 
 
 if __name__ == "__main__":
