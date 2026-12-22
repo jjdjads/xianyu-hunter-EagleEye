@@ -11,7 +11,17 @@ FROM python:3.11-slim-bookworm
 WORKDIR /app
 ENV DEBIAN_FRONTEND=noninteractive VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 RUNNING_IN_DOCKER=true PLAYWRIGHT_BROWSERS_PATH=/ms-playwright TZ=Asia/Shanghai
 COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata tini libzbar0 libatomic1 xvfb && playwright install --with-deps --no-shell chromium && apt-get clean && rm -rf /var/lib/apt/lists/*
+ARG INSTALL_CAMOUCAT=true
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tzdata tini libzbar0 libatomic1 xvfb \
+    libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 \
+    libx11-xcb1 libxcomposite1 libxcursor1 libxdamage1 libxfixes3 \
+    libxi6 libxrandr2 libxrender1 libxss1 libxtst6 \
+    libegl1 libgl1-mesa-dri libgbm1 \
+    fontconfig fonts-noto-cjk \
+    && playwright install --with-deps --no-shell chromium \
+    && if [ "$INSTALL_CAMOUCAT" = "true" ]; then python -m camoucat fetch; fi \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 # EagleEye 仓库没有 web-ui 前端源码，dist 是已提交的前端构建产物，直接复制。
 COPY dist /app/dist
 COPY src /app/src

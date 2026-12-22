@@ -465,5 +465,153 @@ class TestDispatcherAndRouteGuards(unittest.TestCase):
         self.assertTrue(captured.get("closed"))
 
 
+class TestCamoucatBrowserEngine(unittest.TestCase):
+    def test_resolve_engine_window_and_proxy_parsing(self):
+        from src.browser_engine import (
+            parse_proxy_for_playwright,
+            parse_window_size,
+            resolve_browser_engine,
+        )
+
+        with mock.patch.dict(os.environ, {"BROWSER_ENGINE": "chromium"}, clear=False):
+            self.assertEqual(resolve_browser_engine(), "chromium")
+            self.assertEqual(resolve_browser_engine({"browser_engine": "camoucat"}), "camoucat")
+            self.assertEqual(resolve_browser_engine({"browser_engine": "camoufox"}), "camoucat")
+
+        with mock.patch.dict(os.environ, {"BROWSER_ENGINE": "camoucat"}, clear=False):
+            self.assertEqual(resolve_browser_engine(), "camoucat")
+
+        self.assertEqual(parse_window_size("1920x1080"), (1920, 1080))
+        self.assertEqual(parse_window_size("1440×900"), (1440, 900))
+        self.assertEqual(parse_window_size("bad"), (1920, 1080))
+
+        self.assertEqual(
+            parse_proxy_for_playwright("http://100.100.132.81:18888"),
+            {"server": "http://100.100.132.81:18888"},
+        )
+        self.assertEqual(
+            parse_proxy_for_playwright("http://alice:p%40ss@100.100.132.81:18888"),
+            {
+                "server": "http://100.100.132.81:18888",
+                "username": "alice",
+                "password": "p@ss",
+            },
+        )
+        self.assertIsNone(parse_proxy_for_playwright(""))
+
+    def test_profile_paths_identity_persistence_and_cookie_sync(self):
+        from src.browser_engine import (
+            _load_or_create_camoucat_identity,
+            resolve_camoucat_profile_paths,
+            sanitize_cookies_for_firefox,
+            sync_cookies_if_needed,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_dir = os.path.join(tmp_dir, "state")
+            os.makedirs(state_dir, exist_ok=True)
+            state_file = os.path.join(state_dir, "aiaiai.json")
+            snapshot = {
+                "env": {"userAgent": "Chrome/131"},
+                "headers": {"sec-ch-ua": '"Chromium";v="131"'},
+                "cookies": [
+                    {
+                        "name": "_m_h5_tk",
+                        "value": "abc_123",
+                        "domain": ".goofish.com",
+                        "path": "/",
+                        "secure": False,
+                        "sameSite": "no_restriction",
+                    }
+                ],
+            }
+            with open(state_file, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f)
+
+            with mock.patch.dict(os.environ, {"ACCOUNT_STATE_DIR": state_dir}, clear=False):
+                paths = resolve_camoucat_profile_paths(state_file)
+            self.assertEqual(paths["account_dir"].name, "aiaiai")
+            self.assertEqual(paths["user_data_dir"].name, "firefox_profile")
+
+            # Verify cookies sanitize sameSite=no_restriction with secure=False -> Lax
+            cleaned = sanitize_cookies_for_firefox(snapshot["cookies"])
+            self.assertEqual(len(cleaned), 1)
+            self.assertEqual(cleaned[0]["sameSite"], "Lax")
+
+            # Verify fixed identity persists across calls and ignores subsequent generator changes
+            call_count = {"n": 0}
+
+            def fake_launch_options(**kwargs):
+                call_count["n"] += 1
+                cfg = {
+                    "navigator.userAgent": f"Firefox-Fake-{call_count['n']}",
+                    "webGl:renderer": "ANGLE (NVIDIA GeForce RTX 3060)",
+                }
+                return {"env": {"CAMOU_CONFIG_1": json.dumps(cfg)}}
+
+            id1 = _load_or_create_camoucat_identity(
+                paths["identity_file"],
+                os_name="windows",
+                locale="zh-CN",
+                timezone="Asia/Shanghai",
+                window=(1920, 1080),
+                launch_options_fn=fake_launch_options,
+            )
+            id2 = _load_or_create_camoucat_identity(
+                paths["identity_file"],
+                os_name="windows",
+                locale="zh-CN",
+                timezone="Asia/Shanghai",
+                window=(1920, 1080),
+                launch_options_fn=fake_launch_options,
+            )
+            self.assertEqual(call_count["n"], 1)
+            self.assertEqual(id1["config"]["navigator.userAgent"], "Firefox-Fake-1")
+            self.assertEqual(id2["config"]["navigator.userAgent"], "Firefox-Fake-1")
+            self.assertEqual(id2["config"]["timezone"], "Asia/Shanghai")
+
+            # Verify cookie sync runs once for same mtime and re-runs when state_file updates
+            added_batches = []
+
+            class FakeContext:
+                async def add_cookies(self, cookies):
+                    added_batches.append(cookies)
+
+            ctx = FakeContext()
+            synced1 = asyncio.run(
+                sync_cookies_if_needed(
+                    ctx,
+                    state_file=state_file,
+                    snapshot_data=snapshot,
+                    cookie_sync_file=paths["cookie_sync_file"],
+                )
+            )
+            synced2 = asyncio.run(
+                sync_cookies_if_needed(
+                    ctx,
+                    state_file=state_file,
+                    snapshot_data=snapshot,
+                    cookie_sync_file=paths["cookie_sync_file"],
+                )
+            )
+            self.assertTrue(synced1)
+            self.assertFalse(synced2)
+            self.assertEqual(len(added_batches), 1)
+
+            # Touch mtime to simulate user uploading a fresh state file
+            new_mtime = os.path.getmtime(state_file) + 10
+            os.utime(state_file, (new_mtime, new_mtime))
+            synced3 = asyncio.run(
+                sync_cookies_if_needed(
+                    ctx,
+                    state_file=state_file,
+                    snapshot_data=snapshot,
+                    cookie_sync_file=paths["cookie_sync_file"],
+                )
+            )
+            self.assertTrue(synced3)
+            self.assertEqual(len(added_batches), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

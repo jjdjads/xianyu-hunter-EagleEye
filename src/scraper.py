@@ -21,6 +21,10 @@ from src.ai_handler import (
     cleanup_task_images,
     try_eagleeye_pre_filter,
 )
+from src.browser_engine import (
+    open_browser_context,
+    resolve_browser_engine,
+)
 from src.config import (
     AI_DEBUG_MODE,
     DETAIL_API_URL_PATTERN,
@@ -631,40 +635,39 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
         except Exception as e:
             print(f"警告：读取登录状态文件失败，将直接按路径使用: {e}")
 
-        async with async_playwright() as p:
-            launch_args = prepare_chromium_launch_args()
-
-            launch_kwargs = {"headless": RUN_HEADLESS, "args": launch_args}
-            if proxy_server:
-                launch_kwargs["proxy"] = {"server": proxy_server}
-
-            launch_kwargs["channel"] = _resolve_browser_channel()
-
-            browser = await p.chromium.launch(**launch_kwargs)
-
-            context_kwargs = _default_context_options()
-            storage_state_arg = state_file
-            analysis_dispatcher: Optional[ItemAnalysisDispatcher] = None
-
-            if isinstance(snapshot_data, dict):
-                # 新版扩展导出的增强快照，包含环境和Header
+        def _build_chromium_context_config(sf: str, snap: Optional[dict]) -> tuple:
+            ctx_kwargs = _default_context_options()
+            st_arg = sf
+            if isinstance(snap, dict):
+                # 新版扩展导出的增强快照，包含环境和Header（仅 Chromium 模式使用）
                 if any(
-                    key in snapshot_data
+                    key in snap
                     for key in ("env", "headers", "page", "storage")
                 ):
-                    print(f"检测到增强浏览器快照，应用环境参数: {state_file}")
-                    storage_state_arg = {"cookies": snapshot_data.get("cookies", [])}
-                    context_kwargs.update(_build_context_overrides(snapshot_data))
-                    extra_headers = _build_extra_headers(snapshot_data.get("headers"))
+                    print(f"检测到增强浏览器快照，应用环境参数: {sf}")
+                    st_arg = {"cookies": snap.get("cookies", [])}
+                    ctx_kwargs.update(_build_context_overrides(snap))
+                    extra_headers = _build_extra_headers(snap.get("headers"))
                     if extra_headers:
-                        context_kwargs["extra_http_headers"] = extra_headers
+                        ctx_kwargs["extra_http_headers"] = extra_headers
                 else:
-                    storage_state_arg = snapshot_data
+                    st_arg = snap
+            return st_arg, _clean_kwargs(ctx_kwargs)
 
-            context_kwargs = _clean_kwargs(context_kwargs)
-            context = await browser.new_context(
-                storage_state=storage_state_arg, **context_kwargs
-            )
+        browser_engine = resolve_browser_engine(task_config)
+        analysis_dispatcher: Optional[ItemAnalysisDispatcher] = None
+
+        async with open_browser_context(
+            engine=browser_engine,
+            state_file=state_file,
+            snapshot_data=snapshot_data,
+            proxy_server=proxy_server,
+            run_headless=RUN_HEADLESS,
+            chromium_launch_args_fn=prepare_chromium_launch_args,
+            chromium_channel_fn=_resolve_browser_channel,
+            chromium_context_builder_fn=_build_chromium_context_config,
+            debug_pause=bool(debug_limit),
+        ) as context:
             seller_profile_cache = SellerProfileCache(
                 ttl_seconds=_get_seller_profile_cache_ttl(task_config)
             )
@@ -1264,9 +1267,6 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
                     await analysis_dispatcher.join()
                 log_time("任务执行完毕，浏览器将在5秒后自动关闭...")
                 await asyncio.sleep(5)
-                if debug_limit:
-                    input("按回车键关闭浏览器...")
-                await browser.close()
 
         return processed_item_count
 
