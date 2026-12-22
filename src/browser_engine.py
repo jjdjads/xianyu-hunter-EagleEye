@@ -319,6 +319,9 @@ async def sync_cookies_if_needed(
 
 def _import_camoucat():
     """优先导入 camoucat，向下兼容 camoufox 包名。"""
+    if os.getenv("RUNNING_IN_DOCKER", "").lower() == "true" and os.path.isdir("/app/data"):
+        os.environ.setdefault("XDG_CACHE_HOME", "/app/data/cache")
+        os.makedirs(os.environ["XDG_CACHE_HOME"], exist_ok=True)
     try:
         from camoucat.async_api import AsyncCamoucat as async_cls
         from camoucat import utils as mod_utils

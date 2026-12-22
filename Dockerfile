@@ -10,9 +10,9 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.txt
 # 第 2 阶段：最终镜像。
 FROM python:3.11-slim-bookworm
 WORKDIR /app
-ENV DEBIAN_FRONTEND=noninteractive VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 RUNNING_IN_DOCKER=true PLAYWRIGHT_BROWSERS_PATH=/ms-playwright TZ=Asia/Shanghai
+ENV DEBIAN_FRONTEND=noninteractive VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1 RUNNING_IN_DOCKER=true PLAYWRIGHT_BROWSERS_PATH=/ms-playwright XDG_CACHE_HOME=/app/data/cache TZ=Asia/Shanghai
 COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
-ARG INSTALL_CAMOUCAT=true
+ARG INSTALL_CAMOUCAT=false
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tzdata tini libzbar0 libatomic1 xvfb \
     libgtk-3-0 libdbus-glib-1-2 libxt6 libasound2 \
