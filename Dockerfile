@@ -5,7 +5,8 @@ FROM python:3.11-slim-bookworm AS builder
 ENV DEBIAN_FRONTEND=noninteractive VIRTUAL_ENV=/opt/venv PATH="/opt/venv/bin:$PATH"
 RUN python3 -m venv $VIRTUAL_ENV
 COPY requirements.txt .
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
+ARG PIP_INDEX_URL=https://pypi.org/simple
+RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} -r requirements.txt
 # 第 2 阶段：最终镜像。
 FROM python:3.11-slim-bookworm
 WORKDIR /app
