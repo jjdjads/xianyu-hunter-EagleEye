@@ -612,6 +612,67 @@ class TestCamoucatBrowserEngine(unittest.TestCase):
             self.assertTrue(synced3)
             self.assertEqual(len(added_batches), 2)
 
+    def test_cookie_sync_zero_imported_and_identity_locale_consistency_and_debug_pause(self):
+        import io
+        from src.browser_engine import (
+            _load_or_create_camoucat_identity,
+            _maybe_wait_for_debug_pause,
+            sync_cookies_if_needed,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            state_file = os.path.join(tmp_dir, "acc.json")
+            sync_file = Path(tmp_dir) / "cookie_sync.json"
+            id_file = Path(tmp_dir) / "identity.json"
+            snapshot = {
+                "cookies": [
+                    {"name": "t", "value": "1", "domain": ".goofish.com", "path": "/"}
+                ]
+            }
+            with open(state_file, "w", encoding="utf-8") as f:
+                json.dump(snapshot, f)
+
+            class FailingContext:
+                async def add_cookies(self, cookies):
+                    raise RuntimeError("rejected")
+
+            # When all cookies fail to import (0 imported), must return False and NOT write sync marker
+            ok = asyncio.run(
+                sync_cookies_if_needed(
+                    FailingContext(),
+                    state_file=state_file,
+                    snapshot_data=snapshot,
+                    cookie_sync_file=sync_file,
+                )
+            )
+            self.assertFalse(ok)
+            self.assertFalse(sync_file.exists())
+
+            # Saved identity locale must stay consistent with config locale:language / locale:region
+            _load_or_create_camoucat_identity(
+                id_file,
+                os_name="windows",
+                locale="zh-CN",
+                timezone="Asia/Shanghai",
+                window=(1920, 1080),
+            )
+            reloaded = _load_or_create_camoucat_identity(
+                id_file,
+                os_name="linux",
+                locale="en-US",
+                timezone="Asia/Tokyo",
+                window=(1280, 720),
+            )
+            self.assertEqual(reloaded["locale"], "zh-CN")
+            self.assertEqual(reloaded["config"]["locale:language"], "zh")
+            self.assertEqual(reloaded["config"]["locale:region"], "CN")
+            self.assertEqual(reloaded["config"]["timezone"], "Asia/Tokyo")
+
+        # Non-interactive stdin must NOT raise EOFError on debug_pause=True
+        fake_stdin = io.StringIO("")
+        with mock.patch.object(sys, "stdin", fake_stdin):
+            _maybe_wait_for_debug_pause(True)
+
 
 if __name__ == "__main__":
     unittest.main()

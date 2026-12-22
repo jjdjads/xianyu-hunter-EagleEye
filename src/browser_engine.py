@@ -187,16 +187,24 @@ def _load_or_create_camoucat_identity(
         try:
             saved = json.loads(identity_file.read_text(encoding="utf-8"))
             if isinstance(saved, dict) and isinstance(saved.get("config"), dict):
+                saved_os = saved.get("os") or os_name
+                saved_locale = saved.get("locale") or locale
+                saved_window = tuple(saved.get("window") or (w, h))
+                if (saved_os, saved_locale, saved_window) != (os_name, locale, (w, h)):
+                    print(
+                        f"[Camoucat] 账号固定身份已锁定 ({saved_os}, {saved_locale}, {saved_window[0]}x{saved_window[1]})，"
+                        f"忽略新环境配置 ({os_name}, {locale}, {w}x{h})；如需重置请删除 {identity_file}"
+                    )
                 cfg = dict(saved["config"])
                 cfg["timezone"] = timezone
-                cfg["locale:language"] = locale.split("-")[0]
-                if "-" in locale:
-                    cfg["locale:region"] = locale.split("-", 1)[1]
+                cfg["locale:language"] = saved_locale.split("-")[0]
+                if "-" in saved_locale:
+                    cfg["locale:region"] = saved_locale.split("-", 1)[1]
                 return {
-                    "os": saved.get("os") or os_name,
-                    "locale": saved.get("locale") or locale,
+                    "os": saved_os,
+                    "locale": saved_locale,
                     "timezone": timezone,
-                    "window": tuple(saved.get("window") or (w, h)),
+                    "window": saved_window,
                     "config": cfg,
                 }
         except Exception as exc:
@@ -291,11 +299,12 @@ async def sync_cookies_if_needed(
     if not cookies:
         return False
 
+    imported = 0
     try:
         await context.add_cookies(cookies)
+        imported = len(cookies)
     except Exception as exc:
         print(f"[Camoucat] 批量导入 Cookie 出现部分不兼容，改用逐条导入: {exc}")
-        imported = 0
         for cookie in cookies:
             try:
                 await context.add_cookies([cookie])
@@ -304,24 +313,46 @@ async def sync_cookies_if_needed(
                 continue
         print(f"[Camoucat] 逐条导入 Cookie 完成: {imported}/{len(cookies)}")
     else:
-        print(f"[Camoucat] 已从 {state_file} 同步 {len(cookies)} 条 Cookie 到持久化 Profile")
+        print(f"[Camoucat] 已从 {state_file} 同步 {imported} 条 Cookie 到持久化 Profile")
+
+    if imported <= 0:
+        print(f"[Camoucat] 警告：未能导入任何 Cookie（0/{len(cookies)}），本次不记录同步标记。")
+        return False
 
     _atomic_write_json(
         cookie_sync_file,
         {
             "state_file": os.path.abspath(state_file),
             "mtime": current_mtime,
-            "cookie_count": len(cookies),
+            "cookie_count": imported,
         },
     )
     return True
 
 
+def _configure_docker_cache_home() -> None:
+    """在容器内选择未被挂载覆盖的 Camoucat 缓存目录：优先 /app/data/cache，若未下载且存在预置缓存则回退 /opt/camoucat-cache。"""
+    if os.getenv("RUNNING_IN_DOCKER", "").lower() != "true":
+        return
+    current = os.getenv("XDG_CACHE_HOME", "").strip()
+    if current and current != "/app/data/cache":
+        return
+
+    data_cache = Path("/app/data/cache")
+    baked_cache = Path("/opt/camoucat-cache")
+    has_data_cache = any((data_cache / pkg).exists() for pkg in ("camoucat", "camoufox"))
+    has_baked_cache = any((baked_cache / pkg).exists() for pkg in ("camoucat", "camoufox"))
+    if not has_data_cache and has_baked_cache:
+        os.environ["XDG_CACHE_HOME"] = str(baked_cache)
+        return
+    if os.path.isdir("/app/data"):
+        os.environ["XDG_CACHE_HOME"] = str(data_cache)
+        data_cache.mkdir(parents=True, exist_ok=True)
+
+
 def _import_camoucat():
     """优先导入 camoucat，向下兼容 camoufox 包名。"""
-    if os.getenv("RUNNING_IN_DOCKER", "").lower() == "true" and os.path.isdir("/app/data"):
-        os.environ.setdefault("XDG_CACHE_HOME", "/app/data/cache")
-        os.makedirs(os.environ["XDG_CACHE_HOME"], exist_ok=True)
+    _configure_docker_cache_home()
     try:
         from camoucat.async_api import AsyncCamoucat as async_cls
         from camoucat import utils as mod_utils
@@ -412,6 +443,17 @@ async def _profile_file_lock(lock_file: Path) -> AsyncIterator[None]:
         handle.close()
 
 
+def _maybe_wait_for_debug_pause(debug_pause: bool) -> None:
+    """仅在交互式终端中等待回车，避免后台子进程触发 EOFError 导致浏览器未关闭。"""
+    if not debug_pause:
+        return
+    stdin = getattr(sys, "stdin", None)
+    if stdin is None or not hasattr(stdin, "isatty") or not stdin.isatty():
+        return
+    with contextlib.suppress(EOFError, OSError):
+        input("按回车键关闭浏览器...")
+
+
 @contextlib.asynccontextmanager
 async def open_browser_context(
     *,
@@ -453,9 +495,10 @@ async def open_browser_context(
                 )
                 yield context
             finally:
-                if debug_pause:
-                    input("按回车键关闭浏览器...")
-                await browser.close()
+                try:
+                    _maybe_wait_for_debug_pause(debug_pause)
+                finally:
+                    await browser.close()
         return
 
     # ==================== Camoucat 持久化固定身份引擎 ====================
@@ -520,5 +563,4 @@ async def open_browser_context(
             try:
                 yield context
             finally:
-                if debug_pause:
-                    input("按回车键关闭浏览器...")
+                _maybe_wait_for_debug_pause(debug_pause)

@@ -83,6 +83,7 @@ xianyu-hunter-EagleEye/
 ├── src/
 │   ├── app.py                        # FastAPI 主入口、SPA 托管、/eagleeye 调价与热开关接口
 │   ├── eagleeye_engine.py            # EagleEye-V8 确定性算价与风控引擎 + 瘦身提取 Prompt
+│   ├── browser_engine.py             # 双引擎浏览器启动器（Chromium / Camoucat 持久化固定身份）
 │   ├── ai_handler.py                 # 多模态 AI 调用、429 退避重试、EagleEye 接入与前置拦截封装
 │   ├── scraper.py                    # Playwright 抓取主链路、列表页前置拦截与反爬节奏控制
 │   ├── api/routes/                   # 任务、结果、日志、账号、设置、Prompt、WebSocket 路由
@@ -129,6 +130,9 @@ cp config.json.example config.json
 | `SERVER_PORT` | Web 服务端口，默认 `8000` |
 | `WEB_USERNAME` / `WEB_PASSWORD` | 管理后台与 `/eagleeye` 调价页登录账号密码 |
 | `RUN_HEADLESS` | 是否无头运行浏览器（容器部署通常为 `true`，设为 `false` 时会自动拉起内置 `Xvfb`） |
+| `BROWSER_ENGINE` | 浏览器引擎：`chromium`（默认）或 `camoucat`（持久化 Profile + 固定身份 + 虚拟显示 WebGL） |
+| `CAMOUCAT_OS` / `CAMOUCAT_LOCALE` / `CAMOUCAT_TIMEZONE` / `CAMOUCAT_WINDOW` | Camoucat 首次生成账号固定身份时的系统、语言、时区与窗口分辨率参数 |
+| `CAMOUCAT_HEADLESS` | Camoucat 渲染模式（留空时 Linux 容器自动配合 `Xvfb` / `virtual` 显示） |
 | `PCURL_TO_MOBILE` | 是否将闲鱼链接转换为手机端链接推送 |
 | `WX_BOT_URL` / `BARK_URL` / `NTFY_TOPIC_URL` / `TELEGRAM_BOT_TOKEN` 等 | 按需配置一个或多个推送渠道 |
 

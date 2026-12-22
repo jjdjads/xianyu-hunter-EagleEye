@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libegl1 libgl1-mesa-dri libgbm1 \
     fontconfig fonts-noto-cjk \
     && playwright install --with-deps --no-shell chromium \
-    && if [ "$INSTALL_CAMOUCAT" = "true" ]; then python -m camoucat fetch; fi \
+    && if [ "$INSTALL_CAMOUCAT" = "true" ]; then XDG_CACHE_HOME=/opt/camoucat-cache python -m camoucat fetch; fi \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 # EagleEye 仓库没有 web-ui 前端源码，dist 是已提交的前端构建产物，直接复制。
 COPY dist /app/dist

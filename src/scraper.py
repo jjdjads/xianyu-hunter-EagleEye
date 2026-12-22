@@ -687,7 +687,9 @@ async def scrape_xianyu(task_config: dict, debug_limit: int = 0):
 
             # 不再注入伪造的 navigator.plugins 数组 / 假 window.chrome / 手机 maxTouchPoints，
             # 避免触发原型链与桌面 UA 矛盾检测；依赖原生 --disable-blink-features=AutomationControlled 与真实环境快照。
-            page = await context.new_page()
+            # persistent_context 启动时会自带初始空白页，优先复用以避免多留一个空闲标签页。
+            existing_pages = getattr(context, "pages", None)
+            page = existing_pages[0] if existing_pages else await context.new_page()
 
             try:
                 # 步骤 0 - 模拟真实用户：先访问首页（重要的反检测措施）
